@@ -1,0 +1,328 @@
+"""Bidwise API (FastAPI): profiles for 10 portals, job intake, scoring, pricing and proposals. Serves the web app too."""
+
+import hmac
+import os
+from pathlib import Path
+
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from psycopg.types.json import Jsonb
+from pydantic import BaseModel, Field
+
+from . import ai, auth, db, sources
+from .config import settings
+from .portals import PORTALS, SOURCES
+
+ROOT = Path(__file__).resolve().parent.parent
+app = FastAPI(title="Bidwise API", docs_url="/api/docs", openapi_url="/api/openapi.json")
+authed = [Depends(auth.require)]
+STATUSES = ("new", "ready", "sent", "replied", "won", "lost", "skipped")
+
+
+@app.exception_handler(db.NotConfigured)
+async def not_configured(_, exc):
+    return JSONResponse(status_code=503, content={"detail": str(exc)})
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    resp = await call_next(request)
+    resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+    resp.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    resp.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+    return resp
+
+
+def _num(row, keys=("min_hourly", "target_hourly", "min_fixed", "won_amount")):
+    if row:
+        for k in keys:
+            if row.get(k) is not None:
+                row[k] = float(row[k])
+    return row
+
+
+# ---------------------------------------------------------------- health & auth
+@app.get("/api/health")
+def health():
+    ok = False
+    if settings.database_url:
+        try:
+            db.one("SELECT 1")
+            ok = True
+        except Exception:
+            ok = False
+    return {"env": settings.env, "database": ok, "gemini_key": settings.gemini_key, "password_set": bool(settings.password),
+            "auth_required": settings.auth_required, "model": settings.model}
+
+
+class Login(BaseModel):
+    password: str = Field(max_length=200)
+
+
+@app.post("/api/login")
+def login(body: Login, request: Request, response: Response):
+    if not settings.password:
+        raise HTTPException(503, "Set BIDWISE_PASSWORD in Vercel first.")
+    if not auth.check_password(request, body.password):
+        raise HTTPException(401, "Wrong password.")
+    response.set_cookie(auth.COOKIE, auth.make_session(), max_age=auth.TTL, httponly=True, secure=settings.on_vercel, samesite="lax")
+    return {"ok": True}
+
+
+@app.post("/api/logout")
+def logout(response: Response):
+    response.delete_cookie(auth.COOKIE)
+    return {"ok": True}
+
+
+@app.get("/api/me", dependencies=authed)
+def me():
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- profile
+def profile():
+    return _num(db.one("SELECT * FROM bw_profile WHERE id=1"))
+
+
+class ProfileIn(BaseModel):
+    cv_text: str = Field(max_length=30000)
+    focus: str = Field(default="", max_length=1000)
+    keywords: list[str] = Field(default=[], max_length=12)
+    min_hourly: float = Field(default=25, ge=1, le=1000)
+    target_hourly: float = Field(default=45, ge=1, le=2000)
+    min_fixed: float = Field(default=250, ge=1, le=1e6)
+    links: dict[str, str] = Field(default={})
+
+
+@app.get("/api/profile", dependencies=authed)
+def get_profile():
+    return profile()
+
+
+@app.put("/api/profile", dependencies=authed)
+def put_profile(body: ProfileIn):
+    if body.target_hourly < body.min_hourly:
+        raise HTTPException(400, "Target rate can't be below your minimum.")
+    kws = [k.strip()[:60] for k in body.keywords if k.strip()]
+    links = {k[:30]: v[:300] for k, v in body.links.items() if v.strip()}
+    db.run("""UPDATE bw_profile SET cv_text=%s, focus=%s, keywords=%s, min_hourly=%s, target_hourly=%s, min_fixed=%s, links=%s, updated_at=now()
+              WHERE id=1""", (body.cv_text, body.focus, Jsonb(kws), body.min_hourly, body.target_hourly, body.min_fixed, Jsonb(links)))
+    return profile()
+
+
+def _need_profile():
+    p = profile()
+    if len((p or {}).get("cv_text", "").strip()) < 200:
+        raise HTTPException(409, "Add your CV on the Profile page first (at least a few paragraphs).")
+    if not settings.gemini_key:
+        raise HTTPException(503, "Add GEMINI_API_KEY in Vercel first.")
+    return p
+
+
+# ---------------------------------------------------------------- portals
+@app.get("/api/portals", dependencies=authed)
+def portals():
+    made = {r["portal"]: r for r in db.all_("SELECT * FROM bw_portal_profiles")}
+    return [{"key": k, **v, "profile": made.get(k)} for k, v in PORTALS.items()]
+
+
+@app.post("/api/portals/{key}/generate", dependencies=authed)
+def generate(key: str):
+    if key not in PORTALS:
+        raise HTTPException(404, "Unknown portal")
+    p = _need_profile()
+    try:
+        out = ai.build_profile(key, p)
+    except Exception as e:
+        db.log("error", f"Profile for {key} failed: {e}")
+        raise HTTPException(502, f"Gemini couldn't write this profile: {str(e)[:200]}") from e
+    db.run("""INSERT INTO bw_portal_profiles(portal, content, model) VALUES (%s,%s,%s)
+              ON CONFLICT (portal) DO UPDATE SET content=EXCLUDED.content, model=EXCLUDED.model, generated_at=now()""",
+           (key, Jsonb(out.model_dump()), settings.model))
+    db.log("ok", f"Wrote {PORTALS[key]['name']} profile")
+    return db.one("SELECT * FROM bw_portal_profiles WHERE portal=%s", (key,))
+
+
+class PortalPatch(BaseModel):
+    status: str | None = None
+    profile_url: str | None = Field(default=None, max_length=300)
+    content: dict | None = None
+
+
+@app.patch("/api/portals/{key}", dependencies=authed)
+def patch_portal(key: str, body: PortalPatch):
+    cur = db.one("SELECT * FROM bw_portal_profiles WHERE portal=%s", (key,))
+    if not cur:
+        raise HTTPException(404, "Generate this profile first")
+    if body.status and body.status not in ("draft", "live"):
+        raise HTTPException(400, "status must be draft or live")
+    if body.profile_url and not body.profile_url.startswith("https://"):
+        raise HTTPException(400, "Profile link must start with https://")
+    content = cur["content"]
+    if body.content is not None:
+        content = ai.PortalProfile.model_validate({**content, **body.content}).model_dump()
+    db.run("UPDATE bw_portal_profiles SET status=COALESCE(%s,status), profile_url=COALESCE(%s,profile_url), content=%s WHERE portal=%s",
+           (body.status, body.profile_url, Jsonb(content), key))
+    return db.one("SELECT * FROM bw_portal_profiles WHERE portal=%s", (key,))
+
+
+# ---------------------------------------------------------------- jobs
+def analyze(job_id: int, p=None) -> dict:
+    job = db.one("SELECT * FROM bw_jobs WHERE id=%s", (job_id,))
+    p = p or _need_profile()
+    try:
+        a = ai.analyze_job(job, p)
+    except Exception as e:
+        db.run("UPDATE bw_jobs SET error=%s, updated_at=now() WHERE id=%s", (f"Analysis failed: {str(e)[:200]}", job_id))
+        return get_job(job_id)
+    db.run("""UPDATE bw_jobs SET analysis=%s, score=%s, proposal=%s, price=%s, error=NULL,
+              status=CASE WHEN status='new' THEN 'ready' ELSE status END, updated_at=now() WHERE id=%s""",
+           (Jsonb(a.model_dump()), a.fit_score, a.proposal, Jsonb(a.price.model_dump()), job_id))
+    return get_job(job_id)
+
+
+class JobIn(BaseModel):
+    title: str = Field(min_length=3, max_length=300)
+    description: str = Field(min_length=20, max_length=20000)
+    url: str | None = Field(default=None, max_length=600)
+    source: str = "manual"
+    budget: str | None = Field(default=None, max_length=120)
+
+
+@app.post("/api/jobs", dependencies=authed)
+def add_job(body: JobIn):
+    p = _need_profile()
+    if body.url and not body.url.startswith(("https://", "http://")):
+        raise HTTPException(400, "Link must start with https://")
+    jid = sources.insert_job(body.source, body.title, body.description, url=body.url, budget={"text": body.budget} if body.budget else {})
+    if not jid:
+        raise HTTPException(409, "You've already added this job.")
+    return analyze(jid, p)
+
+
+class TextIn(BaseModel):
+    text: str = Field(min_length=40, max_length=40000)
+
+
+@app.post("/api/jobs/from-text", dependencies=authed)
+def from_text(body: TextIn):
+    """Paste a job-alert email (Upwork, LinkedIn, Contra...) and every job in it is added and analysed."""
+    p = _need_profile()
+    found = ai.extract_jobs(body.text)
+    added = []
+    for j in found:
+        jid = sources.insert_job(j.source, j.title, j.description, url=j.url or None, budget={"text": j.budget} if j.budget else {})
+        if jid:
+            added.append(jid)
+    for jid in added[: settings.max_analyses_per_import]:
+        analyze(jid, p)
+    db.log("ok", f"Pasted alert: {len(found)} jobs found, {len(added)} new")
+    return {"found": len(found), "added": len(added), "analysed": min(len(added), settings.max_analyses_per_import)}
+
+
+def import_freelancer() -> dict:
+    p = _need_profile()
+    kws = p["keywords"] or ["AI automation", "chatbot", "python automation"]
+    jobs = sources.search_freelancer(kws)
+    new = []
+    for j in jobs:
+        jid = sources.insert_job("freelancer", j["title"], j["description"], url=j["url"], external_id=j["external_id"],
+                                 budget=j["budget"], client=j["client"], posted_at=j["posted_at"])
+        if jid:
+            new.append(jid)
+    for jid in new[: settings.max_analyses_per_import]:
+        analyze(jid, p)
+    db.log("ok", f"Freelancer.com: {len(jobs)} found, {len(new)} new")
+    return {"found": len(jobs), "new": len(new), "analysed": min(len(new), settings.max_analyses_per_import)}
+
+
+@app.post("/api/import/freelancer", dependencies=authed)
+def import_freelancer_route():
+    return import_freelancer()
+
+
+@app.get("/api/jobs", dependencies=authed)
+def list_jobs(status: str | None = None, min_score: int = 0):
+    q, args = """SELECT id, source, url, title, budget, status, score, price, error, found_at, posted_at, sent_at,
+                        analysis->>'category' AS category, analysis->>'summary' AS summary
+                 FROM bw_jobs WHERE COALESCE(score, 0) >= %s""", [min_score]
+    if status:
+        if status not in STATUSES:
+            raise HTTPException(400, "Unknown status")
+        q += " AND status=%s"
+        args.append(status)
+    return db.all_(q + " ORDER BY (status IN ('new','ready')) DESC, score DESC NULLS LAST, found_at DESC LIMIT 300", tuple(args))
+
+
+@app.get("/api/jobs/{jid}", dependencies=authed)
+def get_job(jid: int):
+    j = _num(db.one("SELECT * FROM bw_jobs WHERE id=%s", (jid,)))
+    if not j:
+        raise HTTPException(404, "Job not found")
+    return j
+
+
+class JobPatch(BaseModel):
+    status: str | None = None
+    proposal: str | None = Field(default=None, max_length=6000)
+    notes: str | None = Field(default=None, max_length=4000)
+    won_amount: float | None = Field(default=None, ge=0, le=1e7)
+
+
+@app.patch("/api/jobs/{jid}", dependencies=authed)
+def patch_job(jid: int, body: JobPatch):
+    get_job(jid)
+    data = body.model_dump(exclude_none=True)
+    if "status" in data and data["status"] not in STATUSES:
+        raise HTTPException(400, "Unknown status")
+    if not data:
+        raise HTTPException(400, "Nothing to change")
+    sets = ", ".join(f"{k}=%s" for k in data)
+    extra = ", sent_at=COALESCE(sent_at, now())" if data.get("status") in ("sent", "replied", "won", "lost") else ""
+    db.run(f"UPDATE bw_jobs SET {sets}{extra}, updated_at=now() WHERE id=%s", (*data.values(), jid))
+    return get_job(jid)
+
+
+@app.post("/api/jobs/{jid}/analyze", dependencies=authed)
+def reanalyze(jid: int):
+    get_job(jid)
+    return analyze(jid)
+
+
+@app.get("/api/stats", dependencies=authed)
+def stats():
+    s = db.one("""SELECT count(*) AS total,
+                         count(*) FILTER (WHERE status IN ('new','ready')) AS to_review,
+                         count(*) FILTER (WHERE status='ready' AND score >= 70) AS strong,
+                         count(*) FILTER (WHERE status IN ('sent','replied','won','lost')) AS sent,
+                         count(*) FILTER (WHERE status IN ('replied','won','lost')) AS replied,
+                         count(*) FILTER (WHERE status='won') AS won,
+                         COALESCE(sum(won_amount) FILTER (WHERE status='won'), 0)::float AS earned,
+                         round(avg(score))::int AS avg_score
+                  FROM bw_jobs""")
+    s["reply_rate"] = round(100 * s["replied"] / s["sent"]) if s["sent"] else None
+    s["win_rate"] = round(100 * s["won"] / s["sent"]) if s["sent"] else None
+    s["by_source"] = db.all_("""SELECT source, count(*) AS jobs, count(*) FILTER (WHERE status IN ('sent','replied','won','lost')) AS sent,
+                                       count(*) FILTER (WHERE status='won') AS won, round(avg(score))::int AS avg_score
+                                FROM bw_jobs GROUP BY source ORDER BY jobs DESC""")
+    s["profiles"] = db.one("""SELECT count(*) AS made, count(*) FILTER (WHERE status='live') AS live FROM bw_portal_profiles""")
+    s["recent"] = db.all_("SELECT at, level, message FROM bw_events ORDER BY id DESC LIMIT 12")
+    s["sources"] = SOURCES
+    return s
+
+
+@app.get("/api/cron/daily")
+def cron(request: Request):
+    """Vercel Cron (Hobby: once a day). Set CRON_SECRET in Vercel; Vercel sends it as a bearer token."""
+    secret = os.environ.get("CRON_SECRET")
+    if not secret or not hmac.compare_digest(request.headers.get("authorization", ""), f"Bearer {secret}"):
+        raise HTTPException(401, "Not allowed")
+    try:
+        return import_freelancer()
+    except HTTPException as e:
+        return {"skipped": e.detail}
+
+
+app.mount("/", StaticFiles(directory=ROOT / "web", html=True), name="web")

@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bidwise · freelance copilot</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2310b981'/%3E%3Cpath d='M10 22l5-5 3 3 6-8' stroke='white' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+:root{color-scheme:dark;--bg:#09090b;--side:#0c0c0f;--panel:#111114;--panel2:#16161a;--line:#222228;--line2:#2e2e35;--ink:#fafafa;--mute:#a1a1aa;--dim:#71717a;--acc:#10b981;--acc2:#34d399;--hot:#f43f5e;--ok:#22c55e;--warn:#f5a524;--info:#38bdf8}
+*{box-sizing:border-box;min-width:0}html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:14px/1.5 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+h1,h2,h3{margin:0;font-weight:600;letter-spacing:-.02em;line-height:1.2}h1{font-size:22px}h2{font-size:15px}
+.mono{font-family:ui-monospace,Menlo,Consolas,monospace}
+button,select,input,textarea{font:500 13.5px Inter,system-ui,sans-serif;color:var(--ink)}
+button{background:var(--panel2);border:1px solid var(--line2);border-radius:8px;min-height:34px;padding:0 12px;cursor:pointer}
+button:hover{border-color:#44444c;background:#1c1c21}button:disabled{opacity:.5;cursor:not-allowed}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.pri{background:var(--acc);border-color:var(--acc);color:#fff}.pri:hover{background:#0ea371}
+.okb{background:rgba(34,197,94,.14);border-color:rgba(34,197,94,.4);color:#4ade80}
+.badb{background:rgba(244,63,94,.1);border-color:rgba(244,63,94,.35);color:#fb7185}
+select,input,textarea{background:var(--panel2);border:1px solid var(--line2);border-radius:8px;min-height:34px;padding:0 10px;width:100%}
+textarea{padding:8px 10px;min-height:76px;resize:vertical}
+input[type=checkbox]{width:auto;min-height:0;accent-color:var(--acc)}
+label{display:block;font-size:12px;color:var(--mute);margin:0 0 5px}
+.app{display:grid;grid-template-columns:220px 1fr;min-height:100vh}
+aside{background:var(--side);border-right:1px solid var(--line);padding:16px 12px;position:sticky;top:0;height:100vh;display:flex;flex-direction:column;gap:2px}
+.brand{display:flex;align-items:center;gap:10px;padding:4px 8px 18px;font-weight:650;font-size:16px}
+.logo{width:28px;height:28px;border-radius:8px;background:linear-gradient(135deg,#10b981,#0ea5e9)}
+.nav{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:8px;color:var(--mute);border:0;background:none;width:100%;text-align:left}
+.nav:hover{background:var(--panel2);color:var(--ink)}.nav.on{background:var(--panel2);color:var(--ink);box-shadow:inset 2px 0 0 var(--acc)}
+.nav .ct{margin-left:auto;font:500 11px ui-monospace,monospace;background:var(--line);padding:1px 7px;border-radius:999px}
+.health{margin-top:auto;font-size:12px;color:var(--mute);padding:10px;border:1px solid var(--line);border-radius:10px;display:grid;gap:4px}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px;background:var(--dim)}.dot.ok{background:var(--ok)}.dot.bad{background:var(--hot)}
+main{padding:24px 28px 70px;max-width:1280px;width:100%}
+.top{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;margin-bottom:18px;flex-wrap:wrap}
+.sub{color:var(--mute);font-size:13px}.dim{color:var(--dim)}
+.p{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
+.g{display:grid;gap:12px}.k4{grid-template-columns:repeat(4,1fr)}.c2{grid-template-columns:1fr 1fr}
+.kpi .l{font-size:12.5px;color:var(--mute)}.kpi .v{font:600 28px/1.1 Inter,sans-serif;letter-spacing:-.03em;margin:8px 0 4px}.kpi .h{font-size:12px;color:var(--dim)}
+.badge{display:inline-flex;align-items:center;gap:5px;font:500 11.5px Inter,sans-serif;padding:2px 8px;border-radius:999px;border:1px solid var(--line2);color:var(--mute);white-space:nowrap}
+.b-ok{color:var(--ok);border-color:rgba(34,197,94,.3);background:rgba(34,197,94,.08)}.b-warn{color:var(--warn);border-color:rgba(245,165,36,.3);background:rgba(245,165,36,.08)}
+.b-hot{color:#fb7185;border-color:rgba(244,63,94,.3);background:rgba(244,63,94,.08)}.b-acc{color:var(--acc2);border-color:rgba(16,185,129,.35);background:rgba(16,185,129,.1)}
+table{width:100%;border-collapse:collapse}th{font:500 11.5px Inter,sans-serif;color:var(--dim);text-align:left;padding:8px 10px;border-bottom:1px solid var(--line)}
+td{padding:10px;border-bottom:1px solid var(--line);vertical-align:middle}tr.row{cursor:pointer}tr.row:hover td{background:var(--panel2)}
+.form{display:grid;grid-template-columns:1fr 1fr;gap:12px}.form .full{grid-column:1/-1}
+.view{display:none}.view.on{display:block}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;place-items:center;z-index:50;padding:20px}.modal.on{display:grid}
+.mbox{background:var(--panel);border:1px solid var(--line2);border-radius:14px;width:min(620px,100%);max-height:92vh;overflow:auto;padding:20px}
+.prog{height:6px;border-radius:4px;background:var(--line);overflow:hidden}.prog span{display:block;height:100%;background:linear-gradient(90deg,var(--acc),var(--hot));transition:width .3s}
+.toast{position:fixed;bottom:20px;right:20px;background:var(--panel2);border:1px solid var(--line2);border-radius:10px;padding:10px 14px;font-size:13px;z-index:60;transform:translateY(120px);transition:transform .3s;max-width:380px}.toast.on{transform:none}
+.empty{padding:36px;text-align:center;color:var(--dim)}
+.err{color:#fb7185;font-size:13px;margin-top:8px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+@media(max-width:1050px){.studio{grid-template-columns:1fr 1fr}.studio>:last-child{grid-column:1/-1}}
+@media(max-width:820px){.app{grid-template-columns:1fr}aside{position:static;height:auto;flex-direction:row;flex-wrap:wrap}.health{display:none}.k4{grid-template-columns:1fr 1fr}.c2,.studio,.form{grid-template-columns:1fr}main{padding:16px}}
+
+.sc{display:inline-grid;place-items:center;min-width:38px;height:24px;padding:0 7px;border-radius:7px;font:600 12.5px ui-monospace,monospace}
+.sc.hi{background:rgba(16,185,129,.16);color:#34d399}.sc.mid{background:rgba(245,165,36,.14);color:var(--warn)}.sc.lo{background:rgba(244,63,94,.12);color:#fb7185}.sc.na{background:var(--line);color:var(--dim)}
+.pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
+.portal{cursor:pointer;display:flex;flex-direction:column;gap:8px}.portal:hover{border-color:var(--line2)}
+.portal .row1{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.copybox{position:relative;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:12px 12px 12px;white-space:pre-wrap;font-size:13.5px;line-height:1.6}
+.copybox button{position:absolute;top:8px;right:8px;min-height:26px;padding:0 9px;font-size:12px}
+.copybox .cnt{font:11px ui-monospace,monospace;color:var(--dim);margin-top:6px;display:block}
+.sec{font:600 11.5px Inter,sans-serif;color:var(--dim);text-transform:uppercase;letter-spacing:.06em;margin:18px 0 8px}
+ul.clean{margin:0;padding-left:18px;line-height:1.8}
+.filters{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}.filters button.on{border-color:var(--acc);color:var(--acc2)}
+.jd{display:grid;grid-template-columns:1fr 330px;gap:16px}
+.steps{counter-reset:s;display:grid;gap:10px}.steps>div{display:grid;grid-template-columns:28px 1fr;gap:10px;align-items:start}
+.steps>div::before{counter-increment:s;content:counter(s);display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--panel2);border:1px solid var(--line2);font:600 12px Inter,sans-serif}
+.steps>div.done::before{content:"✓";background:rgba(16,185,129,.16);border-color:rgba(16,185,129,.4);color:#34d399}
+@media(max-width:980px){.jd{grid-template-columns:1fr}}
+</style></head>
+<body>
+<div class="app">
+<aside>
+  <div class="brand"><div class="logo"></div>Bidwise</div>
+  <button class="nav on" data-v="overview">Overview</button>
+  <button class="nav" data-v="jobs">Job inbox <span class="ct" id="ctJ">0</span></button>
+  <button class="nav" data-v="portals">Portal profiles <span class="ct" id="ctP">0/10</span></button>
+  <button class="nav" data-v="profile">Your profile</button>
+  <div class="health" id="health"></div>
+  <button class="nav" id="out" style="margin-top:8px">Sign out</button>
+</aside>
+<main>
+
+<section class="view on" id="v-overview">
+  <div class="top"><div><h1>Overview</h1><div class="sub">Find good freelance work, price it right, pitch it well. You stay the one who presses send.</div></div>
+    <button class="pri" onclick="go('jobs')">Open job inbox →</button></div>
+  <div class="g k4" id="kpis"></div>
+  <div class="g c2" style="margin-top:12px">
+    <div class="p"><h2 style="margin-bottom:12px">Getting started</h2><div class="steps" id="steps"></div></div>
+    <div class="p"><h2 style="margin-bottom:8px">Where jobs come from</h2><table><thead><tr><th>Source</th><th>Jobs</th><th>Sent</th><th>Won</th><th>Avg fit</th></tr></thead><tbody id="bySrc"></tbody></table>
+      <h2 style="margin:18px 0 8px">Recent activity</h2><div id="recent" class="sub"></div></div>
+  </div>
+</section>
+
+<section class="view" id="v-jobs">
+  <div class="top"><div><h1>Job inbox</h1><div class="sub">Every job is scored against your profile, priced above your floor, and has a draft proposal ready.</div></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button onclick="importFl()" id="flBtn">Search Freelancer.com</button><button onclick="openM('mPaste')">Paste alert email</button><button class="pri" onclick="openM('mAdd')">+ Add a job</button></div></div>
+  <div class="filters" id="filters"></div>
+  <div class="p" style="padding:6px 8px"><table><thead><tr><th>Fit</th><th>Job</th><th>Source</th><th>Suggested price</th><th>Status</th></tr></thead><tbody id="tJobs"></tbody></table></div>
+</section>
+
+<section class="view" id="v-portals">
+  <div class="top"><div><h1>Portal profiles</h1><div class="sub">Profiles written from your CV for each portal, ready to paste. You do the sign-up yourself: bot-made accounts get banned.</div></div>
+    <button class="pri" onclick="genAll()" id="genAllBtn">Write all missing profiles</button></div>
+  <div class="sec">Big names</div><div class="pgrid" id="pBig"></div>
+  <div class="sec">Niche</div><div class="pgrid" id="pNiche"></div>
+</section>
+
+<section class="view" id="v-profile">
+  <div class="top"><div><h1>Your profile</h1><div class="sub">Everything Bidwise writes comes from this. It never invents clients, numbers or credentials.</div></div></div>
+  <div class="p"><div class="form">
+    <div class="full"><label for="cv">Your CV (paste the text)</label><textarea id="cv" style="min-height:260px" placeholder="Paste your CV here…"></textarea></div>
+    <div class="full"><label for="focus">What work you want</label><input id="focus" placeholder="e.g. AI automation, Gemini/OpenAI apps, chatbots, n8n workflows, AI video pipelines"></div>
+    <div class="full"><label for="kw">Search keywords for job feeds (comma separated, up to 12)</label><input id="kw" placeholder="ai automation, chatbot, n8n, rag, python automation"></div>
+    <div><label for="minH">Minimum hourly (USD), never pitch below</label><input id="minH" type="number" min="1"></div>
+    <div><label for="tgtH">Target hourly (USD)</label><input id="tgtH" type="number" min="1"></div>
+    <div><label for="minF">Minimum fixed project (USD)</label><input id="minF" type="number" min="1"></div>
+    <div></div>
+    <div><label for="lPort">Portfolio link</label><input id="lPort" placeholder="https://…"></div>
+    <div><label for="lGit">GitHub</label><input id="lGit" placeholder="https://github.com/…"></div>
+    <div><label for="lLi">LinkedIn</label><input id="lLi" placeholder="https://linkedin.com/in/…"></div>
+    <div><label for="lOther">Other link</label><input id="lOther" placeholder="https://…"></div>
+    <div class="full" style="display:flex;gap:8px;align-items:center"><button class="pri" id="saveProf">Save profile</button><span class="sub" id="profSaved"></span></div>
+    <div class="err full" id="profErr"></div>
+  </div></div>
+</section>
+</main>
+</div>
+
+<div class="modal" id="mLogin" role="dialog" aria-modal="true" aria-labelledby="lT"><div class="mbox" style="width:min(380px,100%)">
+  <h2 id="lT" style="margin-bottom:12px">Sign in to Bidwise</h2>
+  <form id="loginForm"><label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password" required><div class="err" id="lErr"></div>
+  <button class="pri" style="margin-top:12px;width:100%">Sign in</button></form></div></div>
+
+<div class="modal" id="mAdd" role="dialog" aria-modal="true" aria-labelledby="aT"><div class="mbox">
+  <div class="top" style="margin-bottom:12px"><h2 id="aT">Add a job</h2><button onclick="closeM('mAdd')" aria-label="Close">✕</button></div>
+  <div class="form">
+    <div class="full"><label for="jTitle">Title</label><input id="jTitle"></div>
+    <div><label for="jSrc">Where it's from</label><select id="jSrc"></select></div>
+    <div><label for="jBud">Budget (as posted)</label><input id="jBud" placeholder="$500 fixed, $30-50/hr…"></div>
+    <div class="full"><label for="jUrl">Link</label><input id="jUrl" placeholder="https://…"></div>
+    <div class="full"><label for="jDesc">Description (paste the whole post)</label><textarea id="jDesc" style="min-height:180px"></textarea></div>
+    <div class="full"><button class="pri" id="jAdd">Score, price and draft proposal</button> <span class="sub" id="jBusy"></span></div><div class="err full" id="jErr"></div>
+  </div></div></div>
+
+<div class="modal" id="mPaste" role="dialog" aria-modal="true" aria-labelledby="eT"><div class="mbox">
+  <div class="top" style="margin-bottom:12px"><h2 id="eT">Paste a job alert email</h2><button onclick="closeM('mPaste')" aria-label="Close">✕</button></div>
+  <div class="sub" style="margin-bottom:10px">Copy the whole alert email from Upwork, LinkedIn, Contra, Wellfound or any portal. Bidwise pulls out each job, skips ones you've seen, and scores the rest.</div>
+  <textarea id="eText" style="min-height:240px" placeholder="Paste the email here…"></textarea>
+  <div style="margin-top:10px"><button class="pri" id="eGo">Find jobs in this email</button> <span class="sub" id="eBusy"></span></div><div class="err" id="eErr"></div>
+</div></div>
+
+<div class="modal" id="mJob" role="dialog" aria-modal="true" aria-labelledby="jdT"><div class="mbox" style="width:min(1060px,100%)">
+  <div class="top" style="margin-bottom:12px"><h2 id="jdT">Job</h2><button onclick="closeM('mJob')" aria-label="Close">✕</button></div><div id="jobBody"></div></div></div>
+
+<div class="modal" id="mPortal" role="dialog" aria-modal="true" aria-labelledby="poT"><div class="mbox" style="width:min(860px,100%)">
+  <div class="top" style="margin-bottom:12px"><h2 id="poT">Portal</h2><button onclick="closeM('mPortal')" aria-label="Close">✕</button></div><div id="portalBody"></div></div></div>
+
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const toast=m=>{const t=$("#toast");t.textContent=m;t.classList.add("on");t.style.transform="translateY(0)";clearTimeout(t._h);t._h=setTimeout(()=>t.style.transform="",2600)};
+const json=(method,b)=>({method,headers:{"content-type":"application/json"},body:JSON.stringify(b)});
+async function api(u,o={}){const r=await fetch(u,{credentials:"same-origin",...o});if(r.status===401&&!u.includes("/login")){openM("mLogin");throw new Error("Sign in first")}
+  const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(typeof d.detail==="string"?d.detail:"Request failed ("+r.status+")");return d}
+window.openM=id=>$("#"+id).classList.add("on");window.closeM=id=>$("#"+id).classList.remove("on");
+$$(".modal").forEach(m=>m.onclick=e=>{if(e.target===m&&m.id!=="mLogin")closeM(m.id)});
+document.addEventListener("keydown",e=>{if(e.key==="Escape")$$(".modal.on").forEach(m=>m.id!=="mLogin"&&closeM(m.id))});
+const copy=(t,m="Copied")=>{navigator.clipboard?.writeText(t);toast(m)};
+const usd=(n,c="USD")=>(c==="USD"?"$":c+" ")+Number(n||0).toLocaleString("en-US",{maximumFractionDigits:0});
+const scClass=s=>s==null?"na":s>=70?"hi":s>=45?"mid":"lo";
+const STAT={new:"New",ready:"Ready to send",sent:"Sent",replied:"Replied",won:"Won",lost:"Lost",skipped:"Skipped"};
+const stB=s=>`<span class="badge ${s==="won"?"b-ok":s==="ready"?"b-acc":s==="replied"?"b-warn":s==="lost"||s==="skipped"?"":""}">${STAT[s]||s}</span>`;
+const priceTxt=p=>p?(p.type==="hourly"?`${usd(p.amount,p.currency)}/hr`:`${usd(p.amount,p.currency)} fixed`):"–";
+let view="overview",PORTALS=[],SOURCES={},jobFilter="ready";
+
+window.go=v=>{view=v;$$(".nav[data-v]").forEach(n=>n.classList.toggle("on",n.dataset.v===v));$$(".view").forEach(s=>s.classList.toggle("on",s.id==="v-"+v));load()};
+$$(".nav[data-v]").forEach(n=>n.onclick=()=>go(n.dataset.v));
+$("#out").onclick=async()=>{await api("/api/logout",{method:"POST"});location.reload()};
+$("#loginForm").onsubmit=async e=>{e.preventDefault();try{await api("/api/login",json("POST",{password:$("#pw").value}));closeM("mLogin");boot()}catch(x){$("#lErr").textContent=x.message}};
+
+async function health(){const h=await api("/api/health");
+  $("#health").innerHTML=[["Database",h.database],["Gemini key",h.gemini_key],["Password",h.password_set||!h.auth_required]].map(([l,o])=>`<div><span class="dot ${o?"ok":"bad"}"></span>${l}</div>`).join("")+`<div class="mono dim" style="font-size:11px">${esc(h.model)}</div>`}
+
+async function load(){try{
+  if(view==="overview")await loadOverview();if(view==="jobs")await loadJobs();if(view==="portals")await loadPortals();if(view==="profile")await loadProfile();
+}catch(e){if(e.message!=="Sign in first")toast(e.message)}}
+
+async function counts(s){s=s||await api("/api/stats");SOURCES=s.sources;$("#ctJ").textContent=s.strong||0;$("#ctP").textContent=`${s.profiles.made}/10`;return s}
+
+/* overview */
+async function loadOverview(){const [s,p]=await Promise.all([api("/api/stats"),api("/api/profile")]);counts(s);
+  $("#kpis").innerHTML=[["Ready to send",s.strong,"fit 70+ and waiting for you"],["Proposals sent",s.sent,s.reply_rate!=null?`${s.reply_rate}% got a reply`:"reply rate shows once you send"],
+    ["Won",s.won,s.win_rate!=null?`${s.win_rate}% win rate`:"–"],["Earned",usd(s.earned),"from jobs marked won"]].map(([l,v,h])=>`<div class="p kpi"><div class="l">${l}</div><div class="v">${v}</div><div class="h">${h}</div></div>`).join("");
+  const has=p.cv_text.trim().length>=200;
+  const st=[[has,"Add your CV and rates",`Bidwise writes only from your CV. <a href="#" onclick="go('profile');return false" style="color:var(--acc2)">Open profile</a>`],
+    [s.profiles.made>0,"Write your portal profiles",`${s.profiles.made}/10 written. <a href="#" onclick="go('portals');return false" style="color:var(--acc2)">Open portals</a>`],
+    [s.profiles.live>0,"Sign up and paste them in",`${s.profiles.live} marked live. Use each portal's checklist.`],
+    [s.total>0,"Bring in jobs","Search Freelancer.com, paste alert emails from other portals, or add a job by hand. A daily search also runs automatically."],
+    [s.sent>0,"Send your first proposals","Edit the draft, send it on the portal, then mark it sent here so Bidwise can learn what works."]];
+  $("#steps").innerHTML=st.map(([d,t,h])=>`<div class="${d?"done":""}"><div><b>${t}</b><div class="sub">${h}</div></div></div>`).join("");
+  $("#bySrc").innerHTML=s.by_source.length?s.by_source.map(r=>`<tr><td>${esc(SOURCES[r.source]||r.source)}</td><td class="mono">${r.jobs}</td><td class="mono">${r.sent}</td><td class="mono">${r.won}</td><td><span class="sc ${scClass(r.avg_score)}">${r.avg_score??"–"}</span></td></tr>`).join(""):'<tr><td colspan="5" class="empty" style="padding:16px">No jobs yet.</td></tr>';
+  $("#recent").innerHTML=s.recent.length?s.recent.map(e=>`<div>${new Date(e.at).toLocaleString([], {day:"numeric",month:"short",hour:"numeric",minute:"2-digit"})} · ${esc(e.message)}</div>`).join(""):"Nothing yet."}
+
+/* jobs */
+async function loadJobs(){const s=await counts();
+  const f=[["ready","Ready to send"],["new","Needs scoring"],["sent","Sent"],["replied","Replied"],["won","Won"],["lost","Lost"],["skipped","Skipped"],["","All"]];
+  $("#filters").innerHTML=f.map(([k,l])=>`<button class="${k===jobFilter?"on":""}" onclick="jobFilter='${k}';loadJobs()">${l}</button>`).join("");
+  const js=await api("/api/jobs"+(jobFilter?"?status="+jobFilter:""));
+  $("#tJobs").innerHTML=js.length?js.map(j=>`<tr class="row" onclick="openJob(${j.id})"><td><span class="sc ${scClass(j.score)}">${j.score??"–"}</span></td>
+    <td><b>${esc(j.title)}</b><div class="sub" style="font-size:12px">${esc(j.summary||j.error||"")}</div></td><td class="sub">${esc(SOURCES[j.source]||j.source)}</td>
+    <td class="mono">${priceTxt(j.price)}</td><td>${stB(j.status)}</td></tr>`).join(""):`<tr><td colspan="5" class="empty">${jobFilter==="ready"?"Nothing waiting. Search Freelancer.com, paste an alert email, or add a job.":"No jobs here."}</td></tr>`}
+window.importFl=async()=>{const b=$("#flBtn");b.disabled=true;b.textContent="Searching…";try{const r=await api("/api/import/freelancer",{method:"POST"});toast(`Found ${r.found} · ${r.new} new · ${r.analysed} scored`);loadJobs()}catch(e){toast(e.message)}b.disabled=false;b.textContent="Search Freelancer.com"};
+$("#jAdd").onclick=async()=>{$("#jErr").textContent="";$("#jBusy").textContent="Gemini is reading it…";$("#jAdd").disabled=true;
+  try{const j=await api("/api/jobs",json("POST",{title:$("#jTitle").value,description:$("#jDesc").value,url:$("#jUrl").value||null,source:$("#jSrc").value,budget:$("#jBud").value||null}));
+    closeM("mAdd");["#jTitle","#jDesc","#jUrl","#jBud"].forEach(s=>$(s).value="");openJob(j.id);loadJobs()}catch(e){$("#jErr").textContent=e.message}$("#jBusy").textContent="";$("#jAdd").disabled=false};
+$("#eGo").onclick=async()=>{$("#eErr").textContent="";$("#eBusy").textContent="Reading the email…";$("#eGo").disabled=true;
+  try{const r=await api("/api/jobs/from-text",json("POST",{text:$("#eText").value}));closeM("mPaste");$("#eText").value="";toast(`${r.found} jobs found · ${r.added} new · ${r.analysed} scored`);jobFilter="ready";go("jobs")}catch(e){$("#eErr").textContent=e.message}$("#eBusy").textContent="";$("#eGo").disabled=false};
+
+window.openJob=async id=>{const j=await api("/api/jobs/"+id),a=j.analysis||{},p=j.price;
+  $("#jdT").textContent=j.title;
+  const list=(t,xs,cls="")=>xs&&xs.length?`<div class="sec">${t}</div><ul class="clean ${cls}">${xs.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`:"";
+  const bud=j.budget&&(j.budget.text||(j.budget.min!=null?`${usd(j.budget.min,j.budget.currency)}–${usd(j.budget.max,j.budget.currency)} ${j.budget.type||""}`:""));
+  $("#jobBody").innerHTML=`<div class="jd"><div>
+     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px"><span class="sc ${scClass(j.score)}" style="height:30px;font-size:15px">${j.score??"–"}</span>${stB(j.status)}<span class="badge">${esc(SOURCES[j.source]||j.source)}</span>${a.category?`<span class="badge">${esc(a.category)}</span>`:""}${bud?`<span class="badge">Budget ${esc(bud)}</span>`:""}
+       ${j.url?`<a href="${esc(j.url)}" target="_blank" rel="noopener noreferrer" style="color:var(--acc2);margin-left:auto">Open posting ↗</a>`:""}</div>
+     ${j.error?`<div class="err">${esc(j.error)}</div>`:""}
+     ${a.summary?`<div>${esc(a.summary)}</div>`:""}
+     <div class="sec">Proposal draft</div>
+     <textarea id="prop" style="min-height:230px;line-height:1.6">${esc(j.proposal||"")}</textarea>
+     <div class="sub" style="font-size:12px;margin-top:4px"><span id="pc"></span> words · edit it in your own voice before sending</div>
+     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="pri" id="cpy">Copy proposal</button><button id="saveP">Save edits</button><button id="rean">Re-score</button></div>
+     ${list("Questions to ask the client",a.questions)}
+     <div class="sec">Original posting</div><div class="copybox" style="max-height:260px;overflow:auto;color:var(--mute)">${esc(j.description)}</div>
+   </div><div>
+     <div class="p"><div class="sub">Suggested price</div><div style="font:600 26px Inter;margin:6px 0">${priceTxt(p)}</div>
+       ${p?`<div class="sub">Range ${usd(p.low,p.currency)}–${usd(p.high,p.currency)}${p.type==="hourly"?"/hr":""}</div><div style="margin-top:8px;font-size:13px">${esc(p.reasoning)}</div>`:""}</div>
+     ${list("Why it fits",a.matches)}${list("Gaps",a.gaps)}${a.red_flags&&a.red_flags.length?`<div class="sec" style="color:#fb7185">Red flags</div><ul class="clean" style="color:#fb7185">${a.red_flags.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`:""}
+     <div class="sec">Status</div><div style="display:flex;gap:6px;flex-wrap:wrap">
+       ${["sent","replied","won","lost","skipped"].map(s=>`<button class="${s===j.status?"pri":s==="won"?"okb":s==="lost"?"badb":""}" onclick="setSt(${j.id},'${s}')">${STAT[s]}</button>`).join("")}</div>
+     ${j.status==="won"?`<div style="margin-top:10px"><label for="wAmt">Amount won (USD)</label><div style="display:flex;gap:6px"><input id="wAmt" type="number" min="0" value="${j.won_amount??""}"><button onclick="setWon(${j.id})">Save</button></div></div>`:""}
+     <div class="sec">Notes</div><textarea id="notes" placeholder="Client name, follow-up date…">${esc(j.notes||"")}</textarea><button style="margin-top:6px" onclick="saveNotes(${j.id})">Save notes</button>
+   </div></div>`;
+  openM("mJob");
+  const wc=()=>$("#pc").textContent=($("#prop").value.trim().match(/\S+/g)||[]).length;wc();$("#prop").oninput=wc;
+  $("#cpy").onclick=()=>copy($("#prop").value,"Proposal copied. Paste it on the portal, then mark it Sent.");
+  $("#saveP").onclick=async()=>{await api("/api/jobs/"+id,json("PATCH",{proposal:$("#prop").value}));toast("Saved")};
+  $("#rean").onclick=async()=>{$("#rean").disabled=true;$("#rean").textContent="Scoring…";try{await api(`/api/jobs/${id}/analyze`,{method:"POST"});openJob(id);loadJobs()}catch(e){toast(e.message)}};
+};
+window.setSt=async(id,s)=>{try{await api("/api/jobs/"+id,json("PATCH",{status:s,proposal:$("#prop")?.value}));toast(STAT[s]);openJob(id);if(view==="jobs")loadJobs();counts()}catch(e){toast(e.message)}};
+window.setWon=async id=>{await api("/api/jobs/"+id,json("PATCH",{won_amount:+$("#wAmt").value||0}));toast("Saved")};
+window.saveNotes=async id=>{await api("/api/jobs/"+id,json("PATCH",{notes:$("#notes").value}));toast("Notes saved")};
+
+/* portals */
+const HOW={api:["b-ok","Jobs: searched automatically"],alerts:["b-acc","Jobs: paste alert emails"],inbound:["","Clients come to your gigs"],matched:["","They match you with clients"]};
+async function loadPortals(){PORTALS=await api("/api/portals");counts();
+  const card=p=>{const pr=p.profile,[hc,ht]=HOW[p.jobs];return `<div class="p portal" onclick="openPortal('${p.key}')"><div class="row1"><h2>${esc(p.name)}</h2>${pr?(pr.status==="live"?'<span class="badge b-ok">Live</span>':'<span class="badge b-acc">Written</span>'):'<span class="badge">Not written</span>'}</div>
+    <div class="sub" style="font-size:12.5px">${esc(p.style)}</div><div style="margin-top:auto"><span class="badge ${hc}">${ht}</span></div></div>`};
+  $("#pBig").innerHTML=PORTALS.filter(p=>p.tier==="big").map(card).join("");$("#pNiche").innerHTML=PORTALS.filter(p=>p.tier==="niche").map(card).join("")}
+window.genAll=async()=>{const b=$("#genAllBtn"),todo=PORTALS.filter(p=>!p.profile);if(!todo.length){toast("All 10 are written");return}b.disabled=true;
+  for(const [i,p] of todo.entries()){b.textContent=`Writing ${p.name} (${i+1}/${todo.length})…`;try{await api(`/api/portals/${p.key}/generate`,{method:"POST"})}catch(e){toast(`${p.name}: ${e.message}`);break}await loadPortals()}
+  b.disabled=false;b.textContent="Write all missing profiles"};
+window.openPortal=key=>{const p=PORTALS.find(x=>x.key===key),pr=p.profile,c=pr&&pr.content;$("#poT").textContent=p.name;
+  const box=(label,text,limit)=>`<div class="sec">${label}</div><div class="copybox">${esc(text)}<button onclick='copy(${JSON.stringify(text).replace(/'/g,"&#39;")})'>Copy</button>${limit?`<span class="cnt">${text.length} / ${limit} characters</span>`:""}</div>`;
+  $("#portalBody").innerHTML=`<div class="sub" style="margin-bottom:6px">${esc(p.jobs_note)}</div>
+   <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 6px"><button class="pri" id="gen">${c?"Rewrite profile":"Write my "+esc(p.name)+" profile"}</button>
+     <a href="${esc(p.signup)}" target="_blank" rel="noopener noreferrer"><button type="button">Open ${esc(p.name)} sign-up ↗</button></a></div><div class="err" id="gErr"></div>
+   ${c?`${box("Headline",c.headline,p.limits.headline)}${box("Overview / about",c.overview,p.limits.overview)}
+     <div class="sec">Skills</div><div class="copybox">${c.skills.map(esc).join(", ")}<button onclick='copy(${JSON.stringify(c.skills.join(", ")).replace(/'/g,"&#39;")})'>Copy</button></div>
+     <div class="sec">Starting rate</div><div><b>${usd(c.hourly_rate_usd)}/hr</b> <span class="sub">· ${esc(c.rate_reasoning)}</span></div>
+     ${c.service_packages&&c.service_packages.length?`<div class="sec">Packages</div><ul class="clean">${c.service_packages.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`:""}
+     <div class="sec">Portfolio items</div><ul class="clean">${c.portfolio.map(x=>`<li><b>${esc(x.title)}</b>: ${esc(x.one_liner)} ${x.link?`<a href="${esc(x.link)}" target="_blank" rel="noopener" style="color:var(--acc2)">link</a>`:""}</li>`).join("")}</ul>
+     <div class="sec">Sign-up checklist</div><ul class="clean">${c.signup_checklist.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>
+     <div class="sec">Tips for your first job here</div><ul class="clean">${c.tips.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>
+     <div class="sec">Once it's live</div><div style="display:flex;gap:8px"><input id="purl" placeholder="https://your profile link" value="${esc(pr.profile_url||"")}"><button class="okb" id="live">${pr.status==="live"?"Update":"Mark live"}</button></div>`
+   :'<div class="empty">Not written yet. Bidwise uses your CV and the portal\'s own style and limits.</div>'}`;
+  openM("mPortal");
+  $("#gen").onclick=async()=>{$("#gen").disabled=true;$("#gen").textContent="Writing…";try{await api(`/api/portals/${key}/generate`,{method:"POST"});await loadPortals();openPortal(key)}catch(e){$("#gErr").textContent=e.message;$("#gen").disabled=false;$("#gen").textContent="Try again"}};
+  if($("#live"))$("#live").onclick=async()=>{try{await api("/api/portals/"+key,json("PATCH",{status:"live",profile_url:$("#purl").value||null}));toast("Marked live");await loadPortals();openPortal(key)}catch(e){toast(e.message)}};
+};
+
+/* profile */
+async function loadProfile(){const p=await api("/api/profile");$("#cv").value=p.cv_text;$("#focus").value=p.focus;$("#kw").value=(p.keywords||[]).join(", ");
+  $("#minH").value=p.min_hourly;$("#tgtH").value=p.target_hourly;$("#minF").value=p.min_fixed;const l=p.links||{};$("#lPort").value=l.portfolio||"";$("#lGit").value=l.github||"";$("#lLi").value=l.linkedin||"";$("#lOther").value=l.other||"";
+  $("#profSaved").textContent=p.cv_text?"Last saved "+new Date(p.updated_at).toLocaleString([], {dateStyle:"medium",timeStyle:"short"}):""}
+$("#saveProf").onclick=async()=>{$("#profErr").textContent="";try{await api("/api/profile",json("PUT",{cv_text:$("#cv").value,focus:$("#focus").value,keywords:$("#kw").value.split(",").map(s=>s.trim()).filter(Boolean),
+  min_hourly:+$("#minH").value,target_hourly:+$("#tgtH").value,min_fixed:+$("#minF").value,links:{portfolio:$("#lPort").value,github:$("#lGit").value,linkedin:$("#lLi").value,other:$("#lOther").value}}));toast("Profile saved");loadProfile()}catch(e){$("#profErr").textContent=e.message}};
+
+async function boot(){await health().catch(()=>{});try{await api("/api/me");const s=await counts();
+  $("#jSrc").innerHTML=Object.entries(s.sources).map(([k,v])=>`<option value="${k}">${esc(v)}</option>`).join("");$("#jSrc").value="manual";load()}catch(e){}}
+boot();
+</script>
+</body></html>

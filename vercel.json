@@ -1,0 +1,4 @@
+{
+  "functions": { "app/main.py": { "maxDuration": 300 } },
+  "crons": [{ "path": "/api/cron/daily", "schedule": "0 2 * * *" }]
+}
