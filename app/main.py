@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
-from . import ai, auth, db, sources
+from . import ai, auth, db, sources, upwork
 from .config import settings
 from .portals import PORTALS, SOURCES
 
@@ -18,6 +18,8 @@ ROOT = Path(__file__).resolve().parent.parent
 app = FastAPI(title="Bidwise API", docs_url="/api/docs", openapi_url="/api/openapi.json")
 authed = [Depends(auth.require)]
 STATUSES = ("new", "ready", "sent", "replied", "won", "lost", "skipped")
+app.include_router(upwork.router)
+app.include_router(upwork.public)
 
 
 @app.exception_handler(db.NotConfigured)
@@ -222,6 +224,29 @@ def from_text(body: TextIn):
     return {"found": len(found), "added": len(added), "analysed": min(len(added), settings.max_analyses_per_import)}
 
 
+def _import(source: str, jobs: list[dict], p) -> dict:
+    new = []
+    for j in jobs:
+        jid = sources.insert_job(source, j["title"], j["description"], url=j["url"], external_id=j["external_id"],
+                                 budget=j["budget"], client=j["client"], posted_at=j["posted_at"])
+        if jid:
+            new.append(jid)
+    for jid in new[: settings.max_analyses_per_import]:
+        analyze(jid, p)
+    db.log("ok", f"{PORTALS[source]['name']}: {len(jobs)} found, {len(new)} new")
+    return {"found": len(jobs), "new": len(new), "analysed": min(len(new), settings.max_analyses_per_import)}
+
+
+def import_upwork() -> dict:
+    p = _need_profile()
+    return _import("upwork", upwork.search(p["keywords"] or ["AI automation", "chatbot", "python automation"]), p)
+
+
+@app.post("/api/import/upwork", dependencies=authed)
+def import_upwork_route():
+    return import_upwork()
+
+
 def import_freelancer() -> dict:
     p = _need_profile()
     kws = p["keywords"] or ["AI automation", "chatbot", "python automation"]
@@ -313,16 +338,86 @@ def stats():
     return s
 
 
+# ---------------------------------------------------------------- find the person
+@app.post("/api/jobs/{jid}/contact", dependencies=authed)
+def find_contact(jid: int):
+    """Who posted it, what the company does (public web search), and outreach drafts. Never guesses names or emails."""
+    import re
+    from urllib.parse import quote_plus
+    job, p = get_job(jid), _need_profile()
+    first = ai.find_contact(job, p, "")
+    research = ai.research_company(first.company, job["title"]) if first.company else ""
+    plan = ai.find_contact(job, p, research) if research else first
+    emails = sorted(set(re.findall(ai.EMAIL_RE, job["description"])))[:5]
+    links = [u for u in re.findall(r"https?://[^\s)>\]]+", job["description"]) if "upwork.com" not in u][:5]
+    who = " ".join(x for x in (plan.poster_name, plan.company) if x)
+    search = {}
+    if who:
+        search["LinkedIn people search"] = "https://www.linkedin.com/search/results/people/?keywords=" + quote_plus(who)
+        search["Google"] = "https://www.google.com/search?q=" + quote_plus(f"{who} linkedin")
+    if plan.company:
+        search["Company website"] = "https://www.google.com/search?q=" + quote_plus(f"{plan.company} official website")
+    data = {**plan.model_dump(), "research": research, "emails_in_post": emails, "links_in_post": links, "search_links": search}
+    db.run("DELETE FROM bw_messages WHERE job_id=%s AND kind='contact'", (jid,))
+    db.run("INSERT INTO bw_messages(job_id, kind, data) VALUES (%s,'contact',%s)", (jid, Jsonb(data)))
+    return data
+
+
+# ---------------------------------------------------------------- negotiation
+class ClientMsg(BaseModel):
+    text: str = Field(min_length=5, max_length=6000)
+
+
+@app.get("/api/jobs/{jid}/thread", dependencies=authed)
+def thread(jid: int):
+    get_job(jid)
+    rows = db.all_("SELECT id, kind, text, data, at FROM bw_messages WHERE job_id=%s ORDER BY id", (jid,))
+    return {"contact": next((r["data"] for r in rows if r["kind"] == "contact"), None), "messages": [r for r in rows if r["kind"] != "contact"]}
+
+
+@app.post("/api/jobs/{jid}/negotiate", dependencies=authed)
+def negotiate(jid: int, body: ClientMsg):
+    job, p = get_job(jid), _need_profile()
+    history = db.all_("SELECT kind, text FROM bw_messages WHERE job_id=%s AND kind IN ('client','me') ORDER BY id", (jid,))
+    try:
+        n = ai.negotiate(job, p, body.text, history)
+    except Exception as e:
+        raise HTTPException(502, f"Gemini couldn't read this one: {str(e)[:200]}") from e
+    with db.conn() as c, c.transaction():
+        c.execute("INSERT INTO bw_messages(job_id, kind, text) VALUES (%s,'client',%s)", (jid, body.text))
+        c.execute("INSERT INTO bw_messages(job_id, kind, text, data) VALUES (%s,'advice','',%s)", (jid, Jsonb(n.model_dump())))
+        if job["status"] in ("new", "ready", "sent"):
+            c.execute("UPDATE bw_jobs SET status='replied', sent_at=COALESCE(sent_at, now()), updated_at=now() WHERE id=%s", (jid,))
+    return n.model_dump()
+
+
+class MyMsg(BaseModel):
+    text: str = Field(min_length=1, max_length=6000)
+
+
+@app.post("/api/jobs/{jid}/sent-reply", dependencies=authed)
+def sent_reply(jid: int, body: MyMsg):
+    """Log the reply you actually sent, so the next round of advice knows the history."""
+    get_job(jid)
+    db.run("INSERT INTO bw_messages(job_id, kind, text) VALUES (%s,'me',%s)", (jid, body.text))
+    return {"ok": True}
+
+
 @app.get("/api/cron/daily")
 def cron(request: Request):
     """Vercel Cron (Hobby: once a day). Set CRON_SECRET in Vercel; Vercel sends it as a bearer token."""
     secret = os.environ.get("CRON_SECRET")
     if not secret or not hmac.compare_digest(request.headers.get("authorization", ""), f"Bearer {secret}"):
         raise HTTPException(401, "Not allowed")
-    try:
-        return import_freelancer()
-    except HTTPException as e:
-        return {"skipped": e.detail}
+    out = {}
+    for name, fn in (("freelancer", import_freelancer), ("upwork", import_upwork)):
+        if name == "upwork" and not upwork.account():
+            continue
+        try:
+            out[name] = fn()
+        except HTTPException as e:
+            out[name] = {"skipped": e.detail}
+    return out
 
 
 app.mount("/", StaticFiles(directory=ROOT / "web", html=True), name="web")

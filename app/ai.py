@@ -147,3 +147,116 @@ Do not invent jobs or details. If there are none, return an empty list.
 
 {text[:20000]}"""
     return _gen(prompt, Extracted).jobs
+
+
+# ---------------------------------------------------------------- find the person
+class ContactPlan(BaseModel):
+    poster_name: str = Field(description="Name of the person who posted, only if written in the post; else empty")
+    poster_role: str = Field(description="Their role if stated or clearly implied by the post; else empty")
+    company: str = Field(description="Hiring company or brand if stated; else empty")
+    company_summary: str = Field(description="2-3 sentences on what the company does and why this job matters to them; empty if unknown")
+    best_channel: Literal["reply on the portal", "linkedin", "email", "company website"]
+    why_channel: str
+    angle: str = Field(description="The one specific hook that connects their need to the freelancer's proof")
+    linkedin_note: str = Field(description="Connection request note, max 280 characters")
+    linkedin_dm: str = Field(description="Message after they accept, 60-120 words")
+    email_subject: str
+    email_body: str = Field(description="Cold email, 80-150 words, plain text, ends with a low-friction ask")
+    follow_up: str = Field(description="Short follow-up to send after 3-4 days without a reply")
+
+
+EMAIL_RE = r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"
+
+
+def research_company(company: str, job_title: str) -> str:
+    """Public web research through Gemini's Google Search grounding. Best effort: returns '' on any failure."""
+    if not company:
+        return ""
+    try:
+        from google.genai import types
+        r = client().models.generate_content(
+            model=settings.model,
+            contents=f"In 4 short factual sentences: what does the company '{company}' do, roughly how big is it, what is it focused on lately, "
+                     f"and why might it be hiring for '{job_title}'? Say plainly if you can't find it. No speculation about individuals.",
+            config=types.GenerateContentConfig(tools=[types.Tool(google_search=types.GoogleSearch())], temperature=0.2))
+        return (r.text or "").strip()[:1500]
+    except Exception:
+        return ""
+
+
+def find_contact(job: dict, profile: dict, research: str) -> ContactPlan:
+    prompt = f"""You help a freelancer reach the person behind a job post, professionally and without being pushy.
+From the post, extract the poster's name, role and company ONLY if they appear in the post (never guess a name).
+Pick the best channel: if the post is on a marketplace (Upwork, Freelancer, Fiverr, Contra) the reply belongs on the portal, and off-platform contact
+before a contract can break that portal's rules, so say "reply on the portal" and still write the messages for later use.
+Write messages that reference one concrete thing from the post and one relevant thing the freelancer built (facts only from the CV).
+No flattery, no emojis, no "I came across your post". linkedin_note must be under 280 characters.
+
+Company research from public web search (may be empty or say it found nothing):
+{research or "none"}
+
+Freelancer CV (facts only from here):
+{profile['cv_text'][:6000]}
+Links: {profile.get('links')}
+
+Job ({job['source']}): {job['title']}
+{job['description'][:7000]}"""
+    out = _gen(prompt, ContactPlan)
+    out.linkedin_note = _fit(out.linkedin_note, 280)
+    if out.poster_name and out.poster_name.lower() not in job["description"].lower():
+        out.poster_name = ""  # never keep a name that isn't in the post
+    return out
+
+
+# ---------------------------------------------------------------- negotiation
+class Counter(BaseModel):
+    type: Literal["hourly", "fixed"]
+    amount: float
+    currency: str = "USD"
+    reasoning: str
+
+
+class Reply(BaseModel):
+    label: str = Field(description="e.g. Hold firm, Trade scope, Meet partway, Walk away politely")
+    text: str
+
+
+class Negotiation(BaseModel):
+    their_position: str = Field(description="What the client is really asking for and why, in 1-2 sentences")
+    leverage: list[str] = Field(description="What works in the freelancer's favour")
+    risks: list[str] = Field(description="What to watch out for (scope creep, payment risk, off-platform pressure)")
+    strategy: Literal["hold firm", "trade scope", "meet partway", "walk away"]
+    strategy_why: str
+    counter: Counter
+    replies: list[Reply] = Field(description="Exactly 3 ready-to-send replies with different approaches")
+
+
+def negotiate(job: dict, profile: dict, client_message: str, history: list[dict]) -> Negotiation:
+    price = job.get("price") or {}
+    floor_h, floor_f = float(profile["min_hourly"]), float(profile["min_fixed"])
+    hist = "\n".join(f"{m['kind'].upper()}: {m['text'][:800]}" for m in history[-8:]) or "none"
+    prompt = f"""You are a calm, experienced freelance negotiator helping the freelancer reply to a client.
+Rules: never go below USD {floor_h}/hour or USD {floor_f} fixed. Prefer trading scope, timeline or milestones over cutting rate.
+If the client pushes to move off-platform, pay outside the platform, or do unpaid "test" work, flag it as a risk and keep replies on-platform.
+Replies: short (40-110 words), warm, confident, specific to this job, no grovelling, no emojis, no invented facts.
+Exactly 3 replies with clearly different approaches. counter: the price you recommend now.
+
+Original quote: {price or 'none'}
+Job ({job['source']}): {job['title']}
+{job['description'][:4000]}
+
+Conversation so far:
+{hist}
+
+Client's latest message:
+{client_message[:4000]}
+
+Freelancer CV (facts only):
+{profile['cv_text'][:3000]}"""
+    out = _gen(prompt, Negotiation)
+    floor = floor_h if out.counter.type == "hourly" else floor_f
+    if out.counter.amount < floor:
+        out.counter.amount = floor
+        out.counter.reasoning += f" (raised to your minimum of USD {floor:g})"
+    out.replies = out.replies[:3]
+    return out

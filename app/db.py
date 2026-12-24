@@ -59,6 +59,25 @@ CREATE TABLE IF NOT EXISTS bw_events (
   level   TEXT NOT NULL,
   message TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS bw_messages (                -- negotiation thread and outreach drafts per job
+  id      BIGSERIAL PRIMARY KEY,
+  job_id  BIGINT NOT NULL REFERENCES bw_jobs(id) ON DELETE CASCADE,
+  kind    TEXT NOT NULL,                                  -- client | me | advice | contact
+  text    TEXT NOT NULL DEFAULT '',
+  data    JSONB,
+  at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS bw_messages_job ON bw_messages(job_id, id);
+CREATE TABLE IF NOT EXISTS bw_accounts (                -- connected platforms (Upwork); tokens Fernet-encrypted
+  platform      TEXT PRIMARY KEY,
+  name          TEXT,
+  access_token  TEXT,
+  refresh_token TEXT NOT NULL,
+  expires_at    TIMESTAMPTZ,
+  error         TEXT,
+  connected_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  last_sync     TIMESTAMPTZ
+);
 CREATE TABLE IF NOT EXISTS login_attempts (
   ip TEXT NOT NULL, ok BOOLEAN NOT NULL, at TIMESTAMPTZ NOT NULL DEFAULT now()
 );

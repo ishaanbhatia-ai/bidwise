@@ -63,6 +63,10 @@ td{padding:10px;border-bottom:1px solid var(--line);vertical-align:middle}tr.row
 ul.clean{margin:0;padding-left:18px;line-height:1.8}
 .filters{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}.filters button.on{border-color:var(--acc);color:var(--acc2)}
 .jd{display:grid;grid-template-columns:1fr 330px;gap:16px}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:4px 0 14px}.tabs button{border:0;background:none;border-radius:0;color:var(--mute);border-bottom:2px solid transparent;padding:0 12px}
+.tabs button.on{color:var(--ink);border-bottom-color:var(--acc)}
+.bubble{padding:10px 12px;border-radius:10px;margin:8px 0;white-space:pre-wrap;font-size:13.5px;line-height:1.55}.bubble.client{background:var(--panel2);border:1px solid var(--line)}
+.bubble.me{background:rgba(16,185,129,.1);border:1px solid rgba(16,185,129,.3);margin-left:40px}.bubble .who{font:600 11px Inter;color:var(--dim);display:block;margin-bottom:3px}
 .steps{counter-reset:s;display:grid;gap:10px}.steps>div{display:grid;grid-template-columns:28px 1fr;gap:10px;align-items:start}
 .steps>div::before{counter-increment:s;content:counter(s);display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--panel2);border:1px solid var(--line2);font:600 12px Inter,sans-serif}
 .steps>div.done::before{content:"✓";background:rgba(16,185,129,.16);border-color:rgba(16,185,129,.4);color:#34d399}
@@ -76,6 +80,7 @@ ul.clean{margin:0;padding-left:18px;line-height:1.8}
   <button class="nav" data-v="jobs">Job inbox <span class="ct" id="ctJ">0</span></button>
   <button class="nav" data-v="portals">Portal profiles <span class="ct" id="ctP">0/10</span></button>
   <button class="nav" data-v="profile">Your profile</button>
+  <button class="nav" data-v="accounts">Accounts</button>
   <div class="health" id="health"></div>
   <button class="nav" id="out" style="margin-top:8px">Sign out</button>
 </aside>
@@ -94,7 +99,7 @@ ul.clean{margin:0;padding-left:18px;line-height:1.8}
 
 <section class="view" id="v-jobs">
   <div class="top"><div><h1>Job inbox</h1><div class="sub">Every job is scored against your profile, priced above your floor, and has a draft proposal ready.</div></div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap"><button onclick="importFl()" id="flBtn">Search Freelancer.com</button><button onclick="openM('mPaste')">Paste alert email</button><button class="pri" onclick="openM('mAdd')">+ Add a job</button></div></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button onclick="importUp()" id="upBtn" style="display:none">Search Upwork</button><button onclick="importFl()" id="flBtn">Search Freelancer.com</button><button onclick="openM('mPaste')">Paste alert email</button><button class="pri" onclick="openM('mAdd')">+ Add a job</button></div></div>
   <div class="filters" id="filters"></div>
   <div class="p" style="padding:6px 8px"><table><thead><tr><th>Fit</th><th>Job</th><th>Source</th><th>Suggested price</th><th>Status</th></tr></thead><tbody id="tJobs"></tbody></table></div>
 </section>
@@ -104,6 +109,11 @@ ul.clean{margin:0;padding-left:18px;line-height:1.8}
     <button class="pri" onclick="genAll()" id="genAllBtn">Write all missing profiles</button></div>
   <div class="sec">Big names</div><div class="pgrid" id="pBig"></div>
   <div class="sec">Niche</div><div class="pgrid" id="pNiche"></div>
+</section>
+
+<section class="view" id="v-accounts">
+  <div class="top"><div><h1>Accounts</h1><div class="sub">Official connections only. Bidwise reads jobs through them; it never applies or messages for you.</div></div></div>
+  <div class="g c2" id="accCards"></div>
 </section>
 
 <section class="view" id="v-profile">
@@ -185,7 +195,7 @@ async function health(){const h=await api("/api/health");
   $("#health").innerHTML=[["Database",h.database],["Gemini key",h.gemini_key],["Password",h.password_set||!h.auth_required]].map(([l,o])=>`<div><span class="dot ${o?"ok":"bad"}"></span>${l}</div>`).join("")+`<div class="mono dim" style="font-size:11px">${esc(h.model)}</div>`}
 
 async function load(){try{
-  if(view==="overview")await loadOverview();if(view==="jobs")await loadJobs();if(view==="portals")await loadPortals();if(view==="profile")await loadProfile();
+  if(view==="overview")await loadOverview();if(view==="jobs")await loadJobs();if(view==="portals")await loadPortals();if(view==="profile")await loadProfile();if(view==="accounts")await loadAcc();
 }catch(e){if(e.message!=="Sign in first")toast(e.message)}}
 
 async function counts(s){s=s||await api("/api/stats");SOURCES=s.sources;$("#ctJ").textContent=s.strong||0;$("#ctP").textContent=`${s.profiles.made}/10`;return s}
@@ -205,7 +215,7 @@ async function loadOverview(){const [s,p]=await Promise.all([api("/api/stats"),a
   $("#recent").innerHTML=s.recent.length?s.recent.map(e=>`<div>${new Date(e.at).toLocaleString([], {day:"numeric",month:"short",hour:"numeric",minute:"2-digit"})} · ${esc(e.message)}</div>`).join(""):"Nothing yet."}
 
 /* jobs */
-async function loadJobs(){const s=await counts();
+async function loadJobs(){const s=await counts();api("/api/accounts").then(a=>$("#upBtn").style.display=a.upwork.connected?"":"none").catch(()=>{});
   const f=[["ready","Ready to send"],["new","Needs scoring"],["sent","Sent"],["replied","Replied"],["won","Won"],["lost","Lost"],["skipped","Skipped"],["","All"]];
   $("#filters").innerHTML=f.map(([k,l])=>`<button class="${k===jobFilter?"on":""}" onclick="jobFilter='${k}';loadJobs()">${l}</button>`).join("");
   const js=await api("/api/jobs"+(jobFilter?"?status="+jobFilter:""));
@@ -220,10 +230,12 @@ $("#eGo").onclick=async()=>{$("#eErr").textContent="";$("#eBusy").textContent="R
   try{const r=await api("/api/jobs/from-text",json("POST",{text:$("#eText").value}));closeM("mPaste");$("#eText").value="";toast(`${r.found} jobs found · ${r.added} new · ${r.analysed} scored`);jobFilter="ready";go("jobs")}catch(e){$("#eErr").textContent=e.message}$("#eBusy").textContent="";$("#eGo").disabled=false};
 
 window.openJob=async id=>{const j=await api("/api/jobs/"+id),a=j.analysis||{},p=j.price;
-  $("#jdT").textContent=j.title;
+  $("#jdT").textContent=j.title;window._job=j;
   const list=(t,xs,cls="")=>xs&&xs.length?`<div class="sec">${t}</div><ul class="clean ${cls}">${xs.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`:"";
   const bud=j.budget&&(j.budget.text||(j.budget.min!=null?`${usd(j.budget.min,j.budget.currency)}–${usd(j.budget.max,j.budget.currency)} ${j.budget.type||""}`:""));
-  $("#jobBody").innerHTML=`<div class="jd"><div>
+  $("#jobBody").innerHTML=`<div class="tabs"><button class="on" data-t="pitch">Pitch &amp; price</button><button data-t="person">Find the person</button><button data-t="nego">Negotiate</button></div>
+   <div id="t-person" style="display:none"></div><div id="t-nego" style="display:none"></div>
+   <div id="t-pitch"><div class="jd"><div>
      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px"><span class="sc ${scClass(j.score)}" style="height:30px;font-size:15px">${j.score??"–"}</span>${stB(j.status)}<span class="badge">${esc(SOURCES[j.source]||j.source)}</span>${a.category?`<span class="badge">${esc(a.category)}</span>`:""}${bud?`<span class="badge">Budget ${esc(bud)}</span>`:""}
        ${j.url?`<a href="${esc(j.url)}" target="_blank" rel="noopener noreferrer" style="color:var(--acc2);margin-left:auto">Open posting ↗</a>`:""}</div>
      ${j.error?`<div class="err">${esc(j.error)}</div>`:""}
@@ -242,7 +254,9 @@ window.openJob=async id=>{const j=await api("/api/jobs/"+id),a=j.analysis||{},p=
        ${["sent","replied","won","lost","skipped"].map(s=>`<button class="${s===j.status?"pri":s==="won"?"okb":s==="lost"?"badb":""}" onclick="setSt(${j.id},'${s}')">${STAT[s]}</button>`).join("")}</div>
      ${j.status==="won"?`<div style="margin-top:10px"><label for="wAmt">Amount won (USD)</label><div style="display:flex;gap:6px"><input id="wAmt" type="number" min="0" value="${j.won_amount??""}"><button onclick="setWon(${j.id})">Save</button></div></div>`:""}
      <div class="sec">Notes</div><textarea id="notes" placeholder="Client name, follow-up date…">${esc(j.notes||"")}</textarea><button style="margin-top:6px" onclick="saveNotes(${j.id})">Save notes</button>
-   </div></div>`;
+   </div></div></div>`;
+  $$("#jobBody .tabs button").forEach(b=>b.onclick=()=>{$$("#jobBody .tabs button").forEach(x=>x.classList.toggle("on",x===b));["pitch","person","nego"].forEach(t=>$("#t-"+t).style.display=t===b.dataset.t?"block":"none");
+    if(b.dataset.t!=="pitch")loadThread(id,b.dataset.t)});
   openM("mJob");
   const wc=()=>$("#pc").textContent=($("#prop").value.trim().match(/\S+/g)||[]).length;wc();$("#prop").oninput=wc;
   $("#cpy").onclick=()=>copy($("#prop").value,"Proposal copied. Paste it on the portal, then mark it Sent.");
@@ -252,6 +266,60 @@ window.openJob=async id=>{const j=await api("/api/jobs/"+id),a=j.analysis||{},p=
 window.setSt=async(id,s)=>{try{await api("/api/jobs/"+id,json("PATCH",{status:s,proposal:$("#prop")?.value}));toast(STAT[s]);openJob(id);if(view==="jobs")loadJobs();counts()}catch(e){toast(e.message)}};
 window.setWon=async id=>{await api("/api/jobs/"+id,json("PATCH",{won_amount:+$("#wAmt").value||0}));toast("Saved")};
 window.saveNotes=async id=>{await api("/api/jobs/"+id,json("PATCH",{notes:$("#notes").value}));toast("Notes saved")};
+
+/* find the person + negotiate */
+const cbox=(label,text,limit)=>`<div class="sec">${label}</div><div class="copybox">${esc(text)}<button onclick='copy(${JSON.stringify(text).replace(/'/g,"&#39;")})'>Copy</button>${limit?`<span class="cnt">${text.length} / ${limit} characters</span>`:""}</div>`;
+async function loadThread(id,tab){const t=await api(`/api/jobs/${id}/thread`);if(tab==="person")renderPerson(id,t.contact);else renderNego(id,t.messages)}
+function renderPerson(id,c){const el=$("#t-person");
+  if(!c){el.innerHTML=`<div class="empty">Bidwise reads the post for who's hiring, looks the company up on the public web, and drafts a LinkedIn note, a DM and a cold email.<br>It never guesses names or email addresses.<br><br><button class="pri" id="fp">Find the person</button><div class="err" id="fpErr"></div></div>`;
+    $("#fp").onclick=async()=>{$("#fp").disabled=true;$("#fp").textContent="Reading the post and searching…";try{renderPerson(id,await api(`/api/jobs/${id}/contact`,{method:"POST"}))}catch(e){$("#fpErr").textContent=e.message;$("#fp").disabled=false;$("#fp").textContent="Try again"}};return}
+  const portalNote=c.best_channel==="reply on the portal"?`<div class="p" style="border-color:rgba(245,165,36,.4);margin-bottom:10px">This is a marketplace post: reply through the portal first. Contacting clients off-platform before a contract can break its rules. Keep these drafts for after you're hired, or for LinkedIn posts.</div>`:"";
+  el.innerHTML=`${portalNote}<div class="jd"><div>
+     <div class="sec">The angle</div><div>${esc(c.angle)}</div>
+     ${cbox("LinkedIn connection note",c.linkedin_note,280)}${cbox("LinkedIn message (after they accept)",c.linkedin_dm)}
+     ${cbox("Email subject",c.email_subject)}${cbox("Email",c.email_body)}${cbox("Follow-up after 3-4 days",c.follow_up)}
+   </div><div>
+     <div class="p"><div class="sub">Who's hiring</div><div style="font:600 18px Inter;margin:6px 0">${esc(c.poster_name||"Name not in the post")}</div>
+       <div class="sub">${esc([c.poster_role,c.company].filter(Boolean).join(" · ")||"Company not stated")}</div>
+       <div style="margin-top:10px"><span class="badge b-acc">Best: ${esc(c.best_channel)}</span></div><div class="sub" style="margin-top:6px;font-size:12.5px">${esc(c.why_channel)}</div></div>
+     ${c.company_summary||c.research?`<div class="sec">About the company</div><div style="font-size:13px">${esc(c.research||c.company_summary)}</div>${c.research?'<div class="dim" style="font-size:11.5px;margin-top:4px">From a public web search. Double-check before you rely on it.</div>':""}`:""}
+     ${c.emails_in_post.length?`<div class="sec">Emails in the post</div>${c.emails_in_post.map(e=>`<div class="mono" style="font-size:12.5px">${esc(e)} <button style="min-height:24px;font-size:11.5px" onclick='copy(${JSON.stringify(e)})'>Copy</button></div>`).join("")}`:""}
+     ${c.links_in_post.length?`<div class="sec">Links in the post</div>${c.links_in_post.map(u=>`<div><a href="${esc(u)}" target="_blank" rel="noopener noreferrer" style="color:var(--acc2);font-size:12.5px;word-break:break-all">${esc(u)}</a></div>`).join("")}`:""}
+     ${Object.keys(c.search_links).length?`<div class="sec">Look them up</div>${Object.entries(c.search_links).map(([k,u])=>`<div style="margin:4px 0"><a href="${esc(u)}" target="_blank" rel="noopener noreferrer"><button type="button" style="width:100%">${esc(k)} ↗</button></a></div>`).join("")}`:""}
+     <button style="margin-top:14px" id="fpAgain">Redo</button>
+   </div></div>`;
+  $("#fpAgain").onclick=async()=>{$("#fpAgain").disabled=true;$("#fpAgain").textContent="Working…";try{renderPerson(id,await api(`/api/jobs/${id}/contact`,{method:"POST"}))}catch(e){toast(e.message)}};
+}
+const STRAT={"hold firm":"b-ok","trade scope":"b-acc","meet partway":"b-warn","walk away":"b-hot"};
+function renderNego(id,msgs){const el=$("#t-nego");const last=[...msgs].reverse().find(m=>m.kind==="advice");const a=last&&last.data;
+  const hist=msgs.filter(m=>m.kind!=="advice").map(m=>`<div class="bubble ${m.kind}"><span class="who">${m.kind==="client"?"Client":"You sent"} · ${new Date(m.at).toLocaleString([], {day:"numeric",month:"short",hour:"numeric",minute:"2-digit"})}</span>${esc(m.text)}</div>`).join("");
+  el.innerHTML=`<div class="jd"><div>
+     ${hist?`<div class="sec">Conversation</div>${hist}`:""}
+     <div class="sec">Client's latest message</div><textarea id="cm" style="min-height:110px" placeholder="Paste what the client wrote, e.g. 'Can you do it for $300?'"></textarea>
+     <div style="margin-top:8px"><button class="pri" id="ng">Get advice and replies</button> <span class="sub" id="ngBusy"></span></div><div class="err" id="ngErr"></div>
+     ${a?`<div class="sec">Reply options</div>${a.replies.map((r,i)=>`<div class="copybox" style="margin-bottom:10px"><b style="display:block;margin-bottom:4px">${esc(r.label)}</b>${esc(r.text)}<button onclick="useReply(${id},${i})">Copy &amp; log as sent</button></div>`).join("")}`:""}
+   </div><div>${a?`
+     <div class="p"><div class="sub">Recommended counter</div><div style="font:600 24px Inter;margin:6px 0">${priceTxt(a.counter)}</div><div style="font-size:13px">${esc(a.counter.reasoning)}</div>
+       <div style="margin-top:10px"><span class="badge ${STRAT[a.strategy]||""}">${esc(a.strategy)}</span></div><div class="sub" style="margin-top:6px;font-size:12.5px">${esc(a.strategy_why)}</div></div>
+     <div class="sec">What they want</div><div style="font-size:13px">${esc(a.their_position)}</div>
+     ${a.leverage.length?`<div class="sec">Your leverage</div><ul class="clean">${a.leverage.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`:""}
+     ${a.risks.length?`<div class="sec" style="color:#fb7185">Watch out</div><ul class="clean" style="color:#fb7185">${a.risks.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`:""}`
+   :`<div class="p sub">Paste the client's reply and Bidwise reads where they stand, suggests a counter that never goes below your minimum, and writes three replies: firm, flexible on scope, and a polite walk-away when it isn't worth it.</div>`}</div></div>`;
+  window._advice=a;
+  $("#ng").onclick=async()=>{$("#ngErr").textContent="";$("#ng").disabled=true;$("#ngBusy").textContent="Thinking it through…";
+    try{await api(`/api/jobs/${id}/negotiate`,json("POST",{text:$("#cm").value}));loadThread(id,"nego");if(view==="jobs")loadJobs()}catch(e){$("#ngErr").textContent=e.message;$("#ng").disabled=false;$("#ngBusy").textContent=""}};
+}
+window.useReply=async(id,i)=>{const t=_advice.replies[i].text;copy(t,"Copied. Paste it to the client; it's logged as sent.");await api(`/api/jobs/${id}/sent-reply`,json("POST",{text:t}));loadThread(id,"nego")};
+
+/* accounts */
+async function loadAcc(){const a=await api("/api/accounts"),u=a.upwork;$("#upBtn").style.display=u.connected?"":"none";
+  $("#accCards").innerHTML=`<div class="p"><div class="top" style="margin-bottom:10px"><h2>Upwork (official API)</h2>${u.connected?'<span class="badge b-ok">Connected</span>':'<span class="badge">Not connected</span>'}</div>
+    ${u.connected?`<div><b>${esc(u.name||"Your Upwork account")}</b><div class="sub">Last search ${u.last_sync?new Date(u.last_sync).toLocaleString([], {dateStyle:"medium",timeStyle:"short"}):"not yet"} · searched daily with your keywords</div>${u.error?`<div class="err">${esc(u.error)}</div>`:""}</div>`
+    :`<ol class="sub" style="padding-left:18px;line-height:1.8;margin:0 0 10px"><li>Request an API key at upwork.com/developer/keys/apply (Upwork reviews it).</li><li>Scopes: "Common Entities – Read-Only Access" and "Read marketplace Job Postings".</li><li>Callback URL: <span class="mono">${esc(location.origin)}/api/accounts/upwork/callback</span></li><li>Add UPWORK_CLIENT_ID and UPWORK_CLIENT_SECRET in Vercel, then connect here.</li></ol>`}
+    <div style="display:flex;gap:8px;margin-top:12px">${u.connected?'<button class="pri" onclick="importUp()">Search Upwork now</button><button class="badb" id="upOff">Disconnect</button>':u.app_ready?'<a href="/api/accounts/upwork/connect"><button class="pri" type="button">Connect Upwork</button></a>':'<a href="https://www.upwork.com/developer/keys/apply" target="_blank" rel="noopener noreferrer"><button type="button">Request an Upwork API key ↗</button></a>'}</div></div>
+   <div class="p"><div class="top" style="margin-bottom:10px"><h2>Freelancer.com</h2><span class="badge b-ok">Open API</span></div><div class="sub">No connection needed. Searched daily with your keywords, or any time from the Job inbox.</div></div>`;
+  if($("#upOff"))$("#upOff").onclick=async()=>{await api("/api/accounts/upwork",{method:"DELETE"});toast("Disconnected");loadAcc()}}
+window.importUp=async()=>{const b=$("#upBtn");b.disabled=true;b.textContent="Searching…";try{const r=await api("/api/import/upwork",{method:"POST"});toast(`Upwork: ${r.found} found · ${r.new} new · ${r.analysed} scored`);if(view==="jobs")loadJobs()}catch(e){toast(e.message)}b.disabled=false;b.textContent="Search Upwork"};
 
 /* portals */
 const HOW={api:["b-ok","Jobs: searched automatically"],alerts:["b-acc","Jobs: paste alert emails"],inbound:["","Clients come to your gigs"],matched:["","They match you with clients"]};
@@ -289,6 +357,7 @@ $("#saveProf").onclick=async()=>{$("#profErr").textContent="";try{await api("/ap
   min_hourly:+$("#minH").value,target_hourly:+$("#tgtH").value,min_fixed:+$("#minF").value,links:{portfolio:$("#lPort").value,github:$("#lGit").value,linkedin:$("#lLi").value,other:$("#lOther").value}}));toast("Profile saved");loadProfile()}catch(e){$("#profErr").textContent=e.message}};
 
 async function boot(){await health().catch(()=>{});try{await api("/api/me");const s=await counts();
+  {const q=new URLSearchParams(location.search);if(q.get("up_error"))toast("Upwork connection cancelled: "+q.get("up_error"));if(location.hash==="#accounts"){view="accounts";go("accounts")}if(q.get("up_error")||location.hash)history.replaceState(null,"","/")}
   $("#jSrc").innerHTML=Object.entries(s.sources).map(([k,v])=>`<option value="${k}">${esc(v)}</option>`).join("");$("#jSrc").value="manual";load()}catch(e){}}
 boot();
 </script>
