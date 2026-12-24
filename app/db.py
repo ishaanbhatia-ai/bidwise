@@ -78,6 +78,8 @@ CREATE TABLE IF NOT EXISTS bw_accounts (                -- connected platforms (
   connected_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
   last_sync     TIMESTAMPTZ
 );
+ALTER TABLE bw_jobs ADD COLUMN IF NOT EXISTS followups INT NOT NULL DEFAULT 0;
+ALTER TABLE bw_jobs ADD COLUMN IF NOT EXISTS last_followup_at TIMESTAMPTZ;
 CREATE TABLE IF NOT EXISTS login_attempts (
   ip TEXT NOT NULL, ok BOOLEAN NOT NULL, at TIMESTAMPTZ NOT NULL DEFAULT now()
 );

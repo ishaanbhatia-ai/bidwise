@@ -174,8 +174,11 @@ def patch_portal(key: str, body: PortalPatch):
 def analyze(job_id: int, p=None) -> dict:
     job = db.one("SELECT * FROM bw_jobs WHERE id=%s", (job_id,))
     p = p or _need_profile()
+    winners = db.all_("""SELECT source, title, proposal, CASE WHEN status='won' THEN 'won' ELSE 'got a reply' END AS outcome
+                         FROM bw_jobs WHERE status IN ('won','replied') AND proposal IS NOT NULL AND id<>%s
+                         ORDER BY (status='won') DESC, updated_at DESC LIMIT 3""", (job_id,))
     try:
-        a = ai.analyze_job(job, p)
+        a = ai.analyze_job(job, p, winners)
     except Exception as e:
         db.run("UPDATE bw_jobs SET error=%s, updated_at=now() WHERE id=%s", (f"Analysis failed: {str(e)[:200]}", job_id))
         return get_job(job_id)
@@ -401,6 +404,75 @@ def sent_reply(jid: int, body: MyMsg):
     get_job(jid)
     db.run("INSERT INTO bw_messages(job_id, kind, text) VALUES (%s,'me',%s)", (jid, body.text))
     return {"ok": True}
+
+
+# ---------------------------------------------------------------- follow-ups
+FOLLOW_AFTER_DAYS = (3, 7)  # first nudge after 3 days, last one 7 days after that; then suggest closing it
+
+
+@app.get("/api/followups", dependencies=authed)
+def followups():
+    """Sent proposals with no reply that are due a nudge, plus ones to close out."""
+    rows = db.all_("""SELECT id, source, title, url, sent_at, followups, last_followup_at, score, price,
+                             EXTRACT(day FROM now() - COALESCE(last_followup_at, sent_at))::int AS waiting
+                      FROM bw_jobs WHERE status='sent' AND sent_at IS NOT NULL ORDER BY sent_at""")
+    due, close = [], []
+    for r in rows:
+        if r["followups"] >= len(FOLLOW_AFTER_DAYS):
+            if r["waiting"] >= 7:
+                close.append(r)
+        elif r["waiting"] >= FOLLOW_AFTER_DAYS[r["followups"]]:
+            due.append(r)
+    return {"due": due, "close": close}
+
+
+@app.post("/api/jobs/{jid}/followup", dependencies=authed)
+def draft_followup(jid: int):
+    job, p = get_job(jid), _need_profile()
+    if job["status"] != "sent":
+        raise HTTPException(409, "Follow-ups are for proposals you've sent that haven't had a reply.")
+    days = max(1, int(db.one("SELECT EXTRACT(epoch FROM now() - COALESCE(last_followup_at, sent_at)) / 86400 AS d FROM bw_jobs WHERE id=%s", (jid,))["d"] or 1))
+    f = ai.follow_up(job, p, days, job["followups"])
+    return {**f.model_dump(), "number": job["followups"] + 1, "days": days}
+
+
+class FollowSent(BaseModel):
+    text: str = Field(min_length=1, max_length=4000)
+
+
+@app.post("/api/jobs/{jid}/followup/sent", dependencies=authed)
+def followup_sent(jid: int, body: FollowSent):
+    job = get_job(jid)
+    if job["status"] != "sent":
+        raise HTTPException(409, "Only for sent proposals without a reply")
+    with db.conn() as c, c.transaction():
+        c.execute("UPDATE bw_jobs SET followups=followups+1, last_followup_at=now(), updated_at=now() WHERE id=%s", (jid,))
+        c.execute("INSERT INTO bw_messages(job_id, kind, text) VALUES (%s,'me',%s)", (jid, body.text))
+    return get_job(jid)
+
+
+@app.get("/api/insights", dependencies=authed)
+def insights():
+    """What's working: reply and win rates by category, source and fit score, from your own results."""
+    def rates(group_sql):
+        return db.all_(f"""SELECT {group_sql} AS k, count(*) AS sent,
+                                  count(*) FILTER (WHERE status IN ('replied','won','lost')) AS replied,
+                                  count(*) FILTER (WHERE status='won') AS won
+                           FROM bw_jobs WHERE status IN ('sent','replied','won','lost') GROUP BY 1 HAVING count(*) > 0 ORDER BY 2 DESC""")
+    out = {"by_category": rates("COALESCE(analysis->>'category','unscored')"), "by_source": rates("source"),
+           "by_score": rates("CASE WHEN score >= 80 THEN '80-100' WHEN score >= 60 THEN '60-79' WHEN score IS NULL THEN 'unscored' ELSE 'under 60' END")}
+    for rows in out.values():
+        for r in rows:
+            r["reply_rate"] = round(100 * r["replied"] / r["sent"]) if r["sent"] else None
+            r["win_rate"] = round(100 * r["won"] / r["sent"]) if r["sent"] else None
+    order = {"80-100": 0, "60-79": 1, "under 60": 2, "unscored": 3}
+    out["by_score"].sort(key=lambda r: order.get(r["k"], 9))
+    w = db.one("""SELECT round(avg(score) FILTER (WHERE status='won'))::int AS won, round(avg(score) FILTER (WHERE status='lost'))::int AS lost,
+                         count(*) FILTER (WHERE status IN ('won','replied') AND proposal IS NOT NULL) AS examples FROM bw_jobs""")
+    out["avg_score"] = {"won": w["won"], "lost": w["lost"]}
+    out["learning_from"] = min(w["examples"], 3)
+    out["enough_data"] = sum(r["sent"] for r in out["by_source"]) >= 10
+    return out
 
 
 @app.get("/api/cron/daily")

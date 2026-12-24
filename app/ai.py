@@ -95,7 +95,19 @@ CV:
     return out
 
 
-def analyze_job(job: dict, profile: dict) -> JobAnalysis:
+def _winners_block(winners) -> str:
+    """Proposals that got a reply or won: learn their structure and tone, never reuse their facts."""
+    if not winners:
+        return ""
+    ex = "\n\n".join(f"[{w['outcome']}, {w['source']}, '{w['title'][:80]}']\n{w['proposal'][:900]}" for w in winners[:3])
+    return f"""
+These proposals by the same freelancer got replies or won work. Match what made them work (opening, length, structure, tone).
+Do NOT copy their sentences, and do NOT reuse details that belong to those other jobs.
+{ex}
+"""
+
+
+def analyze_job(job: dict, profile: dict, winners: list[dict] | None = None) -> JobAnalysis:
     src = PORTALS.get(job["source"], {"name": job["source"]})
     prompt = f"""You are a sharp freelance business partner. Judge this job for the freelancer below, price it, and write the proposal.
 
@@ -107,7 +119,7 @@ Proposal: for {src['name']}. 90-170 words. Open with the client's actual problem
 Then one specific relevant thing they've built, how they'd approach this job in 2-3 concrete steps, and one smart question. Plain text, no emojis,
 no placeholders. Only use facts from the profile. Don't state the price in the proposal unless the platform expects it in the message (Freelancer.com bids do).
 questions: 2-4 questions worth asking the client before starting.
-
+{_winners_block(winners)}
 Freelancer focus: {profile.get('focus')}
 Freelancer CV (facts only from here):
 {profile['cv_text'][:8000]}
@@ -260,3 +272,25 @@ Freelancer CV (facts only):
         out.counter.reasoning += f" (raised to your minimum of USD {floor:g})"
     out.replies = out.replies[:3]
     return out
+
+
+class FollowUp(BaseModel):
+    message: str = Field(description="40-90 words")
+    tip: str = Field(description="One line on timing or what to try if this one gets no reply")
+
+
+def follow_up(job: dict, profile: dict, days: int, n: int) -> FollowUp:
+    prompt = f"""Write follow-up number {n + 1} for a freelance proposal sent {days} days ago with no reply.
+Be brief and useful: add one new, specific idea or small insight about their project (not "just checking in"), keep it friendly,
+make it easy to say yes (a short call, or a small first milestone). No guilt, no pressure, no emojis, no invented facts.
+{"This is the last follow-up: close the loop politely and leave the door open." if n >= 1 else ""}
+
+Job ({job['source']}): {job['title']}
+{job['description'][:3000]}
+
+Original proposal:
+{(job.get('proposal') or '')[:1500]}
+
+Freelancer CV (facts only):
+{profile['cv_text'][:2500]}"""
+    return _gen(prompt, FollowUp)

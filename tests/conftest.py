@@ -33,6 +33,8 @@ def fake_gen(prompt, schema):
     if schema is ai.Extracted:
         return ai.Extracted(jobs=[ai.ExtractedJob(title="RAG chatbot for law firm", url="https://www.upwork.com/jobs/~01abc", description="Need a RAG bot over 2k PDFs, Python.", budget="$1,500", source="upwork"),
                                   ai.ExtractedJob(title="n8n lead workflow", url="", description="Automate lead capture to HubSpot with n8n.", budget="", source="upwork")])
+    if schema is ai.FollowUp:
+        return ai.FollowUp(message="One more idea for your contracts bot...", tip="Try LinkedIn if no reply in a week.")
     if schema is ai.ContactPlan:
         return ai.ContactPlan(poster_name="Priya Shah" if "Priya Shah" in prompt else "Made Up Person", poster_role="Head of Ops", company="Acme Legal",
                               company_summary="Legal services firm.", best_channel="linkedin", why_channel="Posted on LinkedIn",

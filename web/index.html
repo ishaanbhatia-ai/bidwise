@@ -95,6 +95,10 @@ ul.clean{margin:0;padding-left:18px;line-height:1.8}
     <div class="p"><h2 style="margin-bottom:8px">Where jobs come from</h2><table><thead><tr><th>Source</th><th>Jobs</th><th>Sent</th><th>Won</th><th>Avg fit</th></tr></thead><tbody id="bySrc"></tbody></table>
       <h2 style="margin:18px 0 8px">Recent activity</h2><div id="recent" class="sub"></div></div>
   </div>
+  <div class="g c2" style="margin-top:12px">
+    <div class="p"><h2 style="margin-bottom:4px">Follow-ups due</h2><div class="sub" style="margin-bottom:8px">Sent proposals with no reply: a nudge after 3 days, a last one a week later.</div><div id="fups"></div></div>
+    <div class="p"><h2 style="margin-bottom:4px">What's working</h2><div class="sub" id="insNote" style="margin-bottom:8px"></div><div id="ins"></div></div>
+  </div>
 </section>
 
 <section class="view" id="v-jobs">
@@ -201,7 +205,12 @@ async function load(){try{
 async function counts(s){s=s||await api("/api/stats");SOURCES=s.sources;$("#ctJ").textContent=s.strong||0;$("#ctP").textContent=`${s.profiles.made}/10`;return s}
 
 /* overview */
-async function loadOverview(){const [s,p]=await Promise.all([api("/api/stats"),api("/api/profile")]);counts(s);
+async function loadOverview(){const [s,p,f,ins]=await Promise.all([api("/api/stats"),api("/api/profile"),api("/api/followups"),api("/api/insights")]);counts(s);
+  $("#fups").innerHTML=(f.due.length||f.close.length)?[...f.due.map(j=>`<div class="duel" style="grid-template-columns:1fr auto"><div><b>${esc(j.title)}</b><div class="sub">${esc(SOURCES[j.source]||j.source)} · no reply for ${j.waiting} days · ${j.followups?"nudged once":"not nudged yet"}</div></div><button class="pri" onclick="openJob(${j.id},'followup')">Draft follow-up</button></div>`),
+    ...f.close.map(j=>`<div class="duel" style="grid-template-columns:1fr auto"><div><b>${esc(j.title)}</b><div class="sub">Two follow-ups, still nothing. Time to close it and free your head.</div></div><button onclick="setSt(${j.id},'lost').then(loadOverview)">Mark lost</button></div>`)].join(""):'<div class="sub">Nothing due. Proposals you mark as sent show up here when they need a nudge.</div>';
+  $("#insNote").textContent=ins.enough_data?`From your own results. New proposals learn from ${ins.learning_from} that worked.`:`Fills in as you mark proposals sent, replied, won or lost (reliable after about 10).${ins.learning_from?` New proposals already learn from ${ins.learning_from} that worked.`:""}`;
+  const tb=(t,rows,lab=k=>k)=>rows.length?`<div class="sec" style="margin-top:10px">${t}</div><table><thead><tr><th></th><th>Sent</th><th>Reply rate</th><th>Win rate</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(lab(r.k))}</td><td class="mono">${r.sent}</td><td class="mono">${r.reply_rate}%</td><td class="mono">${r.win_rate}%</td></tr>`).join("")}</tbody></table>`:"";
+  $("#ins").innerHTML=(tb("By fit score",ins.by_score)+tb("By type of work",ins.by_category)+tb("By portal",ins.by_source,k=>SOURCES[k]||k))||'<div class="empty" style="padding:16px">No sent proposals yet.</div>';
   $("#kpis").innerHTML=[["Ready to send",s.strong,"fit 70+ and waiting for you"],["Proposals sent",s.sent,s.reply_rate!=null?`${s.reply_rate}% got a reply`:"reply rate shows once you send"],
     ["Won",s.won,s.win_rate!=null?`${s.win_rate}% win rate`:"–"],["Earned",usd(s.earned),"from jobs marked won"]].map(([l,v,h])=>`<div class="p kpi"><div class="l">${l}</div><div class="v">${v}</div><div class="h">${h}</div></div>`).join("");
   const has=p.cv_text.trim().length>=200;
@@ -229,7 +238,7 @@ $("#jAdd").onclick=async()=>{$("#jErr").textContent="";$("#jBusy").textContent="
 $("#eGo").onclick=async()=>{$("#eErr").textContent="";$("#eBusy").textContent="Reading the email…";$("#eGo").disabled=true;
   try{const r=await api("/api/jobs/from-text",json("POST",{text:$("#eText").value}));closeM("mPaste");$("#eText").value="";toast(`${r.found} jobs found · ${r.added} new · ${r.analysed} scored`);jobFilter="ready";go("jobs")}catch(e){$("#eErr").textContent=e.message}$("#eBusy").textContent="";$("#eGo").disabled=false};
 
-window.openJob=async id=>{const j=await api("/api/jobs/"+id),a=j.analysis||{},p=j.price;
+window.openJob=async(id,focus)=>{const j=await api("/api/jobs/"+id),a=j.analysis||{},p=j.price;
   $("#jdT").textContent=j.title;window._job=j;
   const list=(t,xs,cls="")=>xs&&xs.length?`<div class="sec">${t}</div><ul class="clean ${cls}">${xs.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`:"";
   const bud=j.budget&&(j.budget.text||(j.budget.min!=null?`${usd(j.budget.min,j.budget.currency)}–${usd(j.budget.max,j.budget.currency)} ${j.budget.type||""}`:""));
@@ -244,6 +253,7 @@ window.openJob=async id=>{const j=await api("/api/jobs/"+id),a=j.analysis||{},p=
      <textarea id="prop" style="min-height:230px;line-height:1.6">${esc(j.proposal||"")}</textarea>
      <div class="sub" style="font-size:12px;margin-top:4px"><span id="pc"></span> words · edit it in your own voice before sending</div>
      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="pri" id="cpy">Copy proposal</button><button id="saveP">Save edits</button><button id="rean">Re-score</button></div>
+     ${j.status==="sent"?`<div class="p" style="margin-top:14px" id="fuBox"><div class="top" style="margin:0"><div><b>No reply yet</b><div class="sub">Sent ${new Date(j.sent_at).toLocaleDateString([], {day:"numeric",month:"short"})}${j.followups?` · followed up ${j.followups}×`:""}</div></div><button id="fuGo">Draft a follow-up</button></div><div id="fuOut"></div></div>`:""}
      ${list("Questions to ask the client",a.questions)}
      <div class="sec">Original posting</div><div class="copybox" style="max-height:260px;overflow:auto;color:var(--mute)">${esc(j.description)}</div>
    </div><div>
@@ -261,9 +271,14 @@ window.openJob=async id=>{const j=await api("/api/jobs/"+id),a=j.analysis||{},p=
   const wc=()=>$("#pc").textContent=($("#prop").value.trim().match(/\S+/g)||[]).length;wc();$("#prop").oninput=wc;
   $("#cpy").onclick=()=>copy($("#prop").value,"Proposal copied. Paste it on the portal, then mark it Sent.");
   $("#saveP").onclick=async()=>{await api("/api/jobs/"+id,json("PATCH",{proposal:$("#prop").value}));toast("Saved")};
+  const fu=async()=>{$("#fuGo").disabled=true;$("#fuGo").textContent="Writing…";try{const f=await api(`/api/jobs/${id}/followup`,{method:"POST"});
+      $("#fuOut").innerHTML=`<div class="copybox" style="margin-top:10px">${esc(f.message)}<button id="fuLog">Copy &amp; log as sent</button></div><div class="sub" style="margin-top:6px;font-size:12.5px">${esc(f.tip)}</div>`;
+      $("#fuLog").onclick=async()=>{copy(f.message,"Copied. Send it on the portal; it's logged.");await api(`/api/jobs/${id}/followup/sent`,json("POST",{text:f.message}));openJob(id);if(view==="overview")loadOverview()}}
+    catch(e){toast(e.message)}$("#fuGo").disabled=false;$("#fuGo").textContent="Draft another"};
+  if($("#fuGo")){$("#fuGo").onclick=fu;if(focus==="followup"){fu();$("#fuBox").scrollIntoView({block:"center"})}}
   $("#rean").onclick=async()=>{$("#rean").disabled=true;$("#rean").textContent="Scoring…";try{await api(`/api/jobs/${id}/analyze`,{method:"POST"});openJob(id);loadJobs()}catch(e){toast(e.message)}};
 };
-window.setSt=async(id,s)=>{try{await api("/api/jobs/"+id,json("PATCH",{status:s,proposal:$("#prop")?.value}));toast(STAT[s]);openJob(id);if(view==="jobs")loadJobs();counts()}catch(e){toast(e.message)}};
+window.setSt=async(id,s)=>{try{const b={status:s};if($("#mJob").classList.contains("on")&&$("#prop"))b.proposal=$("#prop").value;await api("/api/jobs/"+id,json("PATCH",b));toast(STAT[s]);if($("#mJob").classList.contains("on"))openJob(id);if(view==="jobs")loadJobs();counts()}catch(e){toast(e.message)}};
 window.setWon=async id=>{await api("/api/jobs/"+id,json("PATCH",{won_amount:+$("#wAmt").value||0}));toast("Saved")};
 window.saveNotes=async id=>{await api("/api/jobs/"+id,json("PATCH",{notes:$("#notes").value}));toast("Notes saved")};
 
