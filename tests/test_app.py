@@ -94,9 +94,10 @@ def test_freelancer_import(client, monkeypatch):
 
         def json(self):
             return {"result": {"projects": [
-                {"id": 111, "title": "Telegram AI bot", "seo_url": "python/telegram-ai-bot", "description": "Build a bot with OpenAI.", "status": "active",
+                {"id": 111, "title": "Telegram AI bot", "seo_url": "python/telegram-ai-bot", "description": "Build a chatbot with OpenAI.", "status": "active",
                  "budget": {"minimum": 250, "maximum": 750}, "currency": {"code": "USD"}, "type": "fixed", "time_submitted": 1766500000},
-                {"id": 111, "title": "dup", "status": "active"}]}}
+                {"id": 111, "title": "dup", "status": "active"},
+                {"id": 222, "title": "Resume design", "description": "Format my CV with AI tools.", "status": "active"}]}}
 
     seen = {}
     monkeypatch.setattr(httpx, "get", lambda url, params=None, timeout=None: seen.update(params) or R())
@@ -118,3 +119,12 @@ def test_text_fit_helper():
     assert ai._fit("short", 10) == "short"
     out = ai._fit("word " * 100, 200)
     assert len(out) <= 201 and out.endswith("…")
+
+
+def test_relevance_drops_loose_matches():
+    from app.sources import relevance
+    kws = ["ai automation", "rag", "n8n"]
+    assert relevance(kws, "Professional resume design", "Uses AI tools for automation of layouts") == 0
+    assert relevance(kws, "Drag and drop builder", "Website with drag handles") == 0
+    assert relevance(kws, "n8n lead automation", "") == 2
+    assert relevance(kws, "Support bot", "Build a RAG pipeline over PDFs") == 1

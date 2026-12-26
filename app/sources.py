@@ -1,6 +1,7 @@
 """Job feeds. Freelancer.com has a public projects API; other portals arrive as alert emails (pasted now, Gmail later)."""
 
 import hashlib
+import re
 from datetime import UTC, datetime
 
 import httpx
@@ -28,10 +29,23 @@ def insert_job(source, title, description, url=None, external_id=None, budget=No
     return row and row["id"]
 
 
+def relevance(keywords: list[str], title: str, text: str) -> int:
+    """How many of the search phrases appear as whole phrases. Freelancer's search ORs the words of a
+    multi-word query ("ai automation" matches anything with "ai"), so every result is re-checked here."""
+    hay = f"{title}\n{text}".lower()
+    hits = 0
+    for kw in keywords:
+        k = kw.strip().lower()
+        if k and re.search(r"(?<![a-z0-9])" + re.escape(k) + r"(?![a-z0-9])", hay):
+            hits += 2 if k in title.lower() else 1
+    return hits
+
+
 def search_freelancer(keywords: list[str], limit: int = 30) -> list[dict]:
-    """Public search, no login. Returns normalised jobs (not yet stored)."""
+    """Public search, no login. Returns normalised jobs (not yet stored) that really match a search phrase,
+    best matches first."""
     out, seen = [], set()
-    for kw in keywords[:6]:
+    for kw in keywords[:8]:
         r = httpx.get(FREELANCER_API, params={"query": kw, "limit": min(limit, 50), "full_description": "true", "job_details": "true",
                                               "sort_field": "time_updated", "project_types[]": ["fixed", "hourly"]}, timeout=20)
         if r.status_code != 200:
@@ -53,4 +67,8 @@ def search_freelancer(keywords: list[str], limit: int = 30) -> list[dict]:
                 "posted_at": datetime.fromtimestamp(ts, UTC) if ts else None,
                 "skills": [j.get("name") for j in p.get("jobs") or [] if isinstance(j, dict)],
             })
+    for j in out:
+        j["relevance"] = relevance(keywords, j["title"], j["description"] + " " + " ".join(s or "" for s in j["skills"]))
+    out = [j for j in out if j["relevance"] > 0]
+    out.sort(key=lambda j: j["relevance"], reverse=True)
     return out

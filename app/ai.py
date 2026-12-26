@@ -48,9 +48,17 @@ class JobAnalysis(BaseModel):
     questions: list[str]
 
 
+_CLIENT = None
+
+
 def client():
-    from google import genai
-    return genai.Client(api_key=os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"))
+    """One shared client. A throwaway Client gets garbage-collected mid-call, which closes its HTTP session
+    ("Cannot send a request, as the client has been closed")."""
+    global _CLIENT
+    if _CLIENT is None:
+        from google import genai
+        _CLIENT = genai.Client(api_key=os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"))
+    return _CLIENT
 
 
 def _gen(prompt: str, schema):
