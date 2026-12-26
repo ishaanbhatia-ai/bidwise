@@ -1,6 +1,7 @@
 """Gemini calls with typed outputs. Prices and limits are enforced in code, never trusted from the model."""
 
 import os
+import time
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -63,9 +64,16 @@ def client():
 
 def _gen(prompt: str, schema):
     from google.genai import types
-    r = client().models.generate_content(model=settings.model, contents=prompt,
-                                         config=types.GenerateContentConfig(response_mime_type="application/json", response_schema=schema, temperature=0.6))
-    return schema.model_validate_json(r.text)
+    cfg = types.GenerateContentConfig(response_mime_type="application/json", response_schema=schema, temperature=0.6)
+    for attempt in range(3):  # Gemini returns 503/429 when busy; a short wait usually clears it
+        try:
+            r = client().models.generate_content(model=settings.model, contents=prompt, config=cfg)
+            return schema.model_validate_json(r.text)
+        except Exception as e:
+            busy = any(code in str(e) for code in ("503", "UNAVAILABLE", "429", "RESOURCE_EXHAUSTED"))
+            if not busy or attempt == 2:
+                raise
+            time.sleep(4 * (attempt + 1))
 
 
 def _fit(text: str, n: int) -> str:
